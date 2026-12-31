@@ -1,8 +1,8 @@
 # AO2DC launcher development roadmap
 
-## Current baseline — v0.4.0
+## Current baseline — v0.4.1
 
-The GitHub release was published with a Windows installer and Velopack update packages. Its workflow successfully ran synthetic importer tests, built the launcher and packaged the update. The owner confirmed real-disc extraction and matching XEX/TU1 hashes via the launcher log. Native build stopped at tool discovery: Clang and Git were not found. Gameplay is not confirmed.
+The v0.4.1 GitHub release was published with a Windows installer and Velopack update packages. Its validation workflow passed the synthetic importer and dependency-policy tests and Windows launcher build. The interactive dependency installer remains untested on the owner’s PC. The owner confirmed real-disc extraction and matching XEX/TU1 hashes via the launcher log. Native build stopped at tool discovery: Clang and Git were not found. Gameplay is not confirmed.
 
 ### Implemented (launcher level)
 
@@ -14,6 +14,7 @@ The GitHub release was published with a Windows installer and Velopack update pa
 - [x] Staged import with preservation of replaced asset/update folders
 - [x] Background native build-kit invocation, diagnostics and Play gating
 - [x] Upstream-supported graphics and input options, hardware.toml backup
+- [x] Dependency preflight UI and interactive installer (Windows build and policy tests passed)
 
 ### Milestone 1 — Verify the existing installation flow
 
@@ -26,8 +27,8 @@ The GitHub release was published with a Windows installer and Velopack update pa
 
 ### Milestone 2 — Reduce initial setup
 
-- [ ] Validate the proposed v0.4.1 dependency preflight and interactive WinGet installer on Windows. The implementation checks detected tools and refreshes the build child PATH without changing global settings.
-- [ ] Design an optional, owner-approved build-kit downloader from official upstream releases with pinned version, integrity checks, safe extraction, and a distinct install directory.
+- [ ] Validate the v0.4.1 interactive WinGet installer on the owner’s Windows PC (PR build and policy tests passed). The implementation checks detected tools and refreshes the build child PATH without changing global settings.
+- [ ] Smoke-test proposed v0.4.2 build-kit downloader: fixed upstream 1.7 GitHub asset, verified size/SHA-256, bounded ZIP extraction, distinct install directory, cancellation and manual fallback. Offline tests exercise the archive policy; no real upstream download or game build has been confirmed.
 - [ ] Smoke-test the opt-in individual WinGet tool installer and separate Visual Studio C++ setup; no silent privileged installation.
 - [ ] Provide an approachable first-run wizard with a repair/retry path and preserve existing installations and backups.
 

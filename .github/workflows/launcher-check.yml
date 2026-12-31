@@ -27,5 +27,8 @@ jobs:
         run: dotnet run --project tests/DiscImporter.Tests/DiscImporter.Tests.csproj -c Release
       - name: Test dependency preflight policy
         run: dotnet run --project tests/DependencyChecker.Tests/DependencyChecker.Tests.csproj -c Release
+      - name: Test build-kit archive policy
+        run: dotnet run --project tests/BuildKitDownloader.Tests/BuildKitDownloader.Tests.csproj -c Release
+
       - name: Build Windows launcher
         run: dotnet build AO2DCLauncher/AO2DCLauncher.csproj -c Release

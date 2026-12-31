@@ -90,11 +90,12 @@
       <TextBlock x:Name="IsoInfoText" Style="{StaticResource Sub}" Text="Built-in read-only extraction; no external ISO extractor required."/>
       <TextBlock Text="Native build kit" Style="{StaticResource Label}"/>
       <DockPanel>
-       <Button DockPanel.Dock="Right" Content="Get build kit" Click="DownloadKit_Click"/>
+       <Button DockPanel.Dock="Right" Content="Manual download" Click="ManualKit_Click"/>
+       <Button DockPanel.Dock="Right" Content="Download kit" Click="DownloadKit_Click" Style="{StaticResource Primary}"/>
        <Button DockPanel.Dock="Right" Content="Choose folder" Click="BrowseKit_Click"/>
        <TextBox x:Name="KitPathBox" MinHeight="37"/>
       </DockPanel>
-      <TextBlock Style="{StaticResource Sub}" Text="Choose the extracted Ao2TDC-win64 kit containing build_from_dump.bat. Compiler dependencies must be installed."/>
+      <TextBlock Style="{StaticResource Sub}" Text="Download the verified upstream 1.7 build kit or choose an existing extracted kit. Game files and compiler tools are separate."/>
       <TextBlock Text="Title Update 1 (required)" Style="{StaticResource Label}"/>
       <DockPanel>
        <Button DockPanel.Dock="Right" Click="BrowseTu_Click" Content="Select update"/>
@@ -178,6 +179,7 @@
   </TabControl>
   <Border Grid.Row="2" Background="#211B16" BorderBrush="#554438" BorderThickness="0,1,0,0" Padding="24,14">
    <DockPanel>
+    <Button x:Name="CancelKitButton" DockPanel.Dock="Right" Content="Cancel download" Click="CancelKit_Click" Visibility="Collapsed"/>
     <Button x:Name="PlayButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="PLAY" MinWidth="138" Click="Play_Click"/>
     <StackPanel VerticalAlignment="Center" Margin="0,0,20,0">
      <TextBlock x:Name="StatusText" FontWeight="SemiBold" Foreground="{StaticResource Sand}" Text="Waiting for input" TextWrapping="Wrap"/>

@@ -23,13 +23,13 @@ public partial class MainWindow : Window
     };
     private const string TuName = "TU_12K22DB_000001C000000.000000000008B";
     private const string TuHash = "12a417208649711a53687ea33be0049409b965cae7cd82d9406ed2bd536f5675";
-    private const string KitPage = "https://github.com/BrewSparrow/AO2DC-Recomp/releases";
     private static readonly string[] DlcNames = { "8BBB0270061C248F30443C9885CB502300E2C03D45", "9DDFDADC8879D83BEE746E3C54945866E095576745" };
     private string? _source, _kitPath, _tuPath;
     private bool _busy, _verified, _checkingUpdates, _startupChecked, _restartingForUpdate;
     private bool _gameRunning;
     private DependencyReport? _dependencies;
-    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.1";
+    private CancellationTokenSource? _kitDownloadCts;
+    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.2";
     private readonly string _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AO2DCLauncher", "launcher.log");
     private string PathsFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "install-paths.json");
     private string SettingsFile => Path.Combine(_kitPath!, "settings", "hardware.toml");
@@ -72,7 +72,7 @@ public partial class MainWindow : Window
     {
         IsoPathBox.Text = _source ?? "";
         KitPathBox.Text = _kitPath ?? "";
-        TuPathBox.Text = _tuPath ?? (HasKit() && File.Exists(Path.Combine(_kitPath!, "title_update", TuName)) ? Path.Combine(_kitPath!, "title_update", TuName) : "");
+        TuPathBox.Text = File.Exists(_tuPath) ? _tuPath! : (HasKit() && File.Exists(Path.Combine(_kitPath!, "title_update", TuName)) ? Path.Combine(_kitPath!, "title_update", TuName) : _tuPath ?? "");
         IsoInfoText.Text = HasSource() ? (Directory.Exists(_source) ? "Extracted disc folder" : "Disc image — built-in read-only extraction") : "Choose an ISO or a folder containing default.xex.";
         DlcStatus.Text = HasKit() ? $"{DlcNames.Count(n => File.Exists(Path.Combine(_kitPath!, "dlc", n)))} of 2 supported DLC packages present." : "Select the native build kit first.";
     }
@@ -109,7 +109,70 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() == true) { _tuPath = dialog.FileName; RememberPaths(); }
     }
 
-    private void DownloadKit_Click(object sender, RoutedEventArgs e) => OpenExternal(KitPage);
+    private void ManualKit_Click(object sender, RoutedEventArgs e) => OpenExternal(BuildKitDownloader.ReleasePage);
+    private async void DownloadKit_Click(object sender, RoutedEventArgs e)
+    {
+        if (Locked) return;
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Choose a short local parent folder for the new build kit",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+        };
+        if (dialog.ShowDialog() != true) return;
+        string parent = dialog.FolderName;
+        string target = BuildKitDownloader.TargetDirectory(parent);
+        if (Directory.Exists(target) || File.Exists(target))
+        {
+            MessageBox.Show("A kit folder already exists there. Use Choose folder to select the existing kit or choose a different parent folder.",
+                "Existing build kit", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (target.Length > BuildKitDownloader.MaxProjectPath)
+        {
+            MessageBox.Show("Choose a shorter local folder. The upstream build requires a project path of at most 96 characters with FSR.",
+                "Build kit path", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (MessageBox.Show($"Download official upstream AO2DC-Recomp {BuildKitDownloader.Version} (about {BuildKitDownloader.ExpectedBytes / 1048576d:F0} MiB) from GitHub and extract into:\n{target}\n\nThe launcher checks the pinned SHA-256 before extraction. Your existing kits, game files, saves and settings will not be overwritten. The new kit will be selected; your own ISO and Title Update 1 are still required.",
+            "Download build kit", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        using var cts = new CancellationTokenSource();
+        _kitDownloadCts = cts;
+        SetBusy(true, "Downloading verified upstream build kit");
+        Progress.IsIndeterminate = false; Progress.Value = 0;
+        CancelKitButton.Visibility = Visibility.Visible; CancelKitButton.IsEnabled = true;
+        try
+        {
+            var progress = new Progress<KitProgress>(p =>
+            {
+                if (_kitDownloadCts != cts || cts.IsCancellationRequested) return;
+                StatusText.Text = p.Status;
+                Progress.Value = Math.Clamp(p.Percent, 0, 100);
+            });
+            string installed = await Task.Run(() => BuildKitDownloader.InstallAsync(parent, progress, cts.Token,
+                line => Dispatcher.BeginInvoke(new Action(() => TryLog(line)))));
+            _kitPath = installed; _verified = false;
+            RememberPaths(); LoadSettings();
+            StatusText.Text = "Build kit ready — select game source and Title Update 1";
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            TryLog("Build kit download canceled; previous installation unchanged.");
+            StatusText.Text = "Download canceled — prior kit unchanged";
+        }
+        catch (Exception ex) { ReportError("Build kit setup failed", ex); }
+        finally
+        {
+            _kitDownloadCts = null; CancelKitButton.Visibility = Visibility.Collapsed;
+            SetBusy(false);
+        }
+    }
+    private void CancelKit_Click(object sender, RoutedEventArgs e)
+    {
+        if (_kitDownloadCts is null) return;
+        CancelKitButton.IsEnabled = false;
+        StatusText.Text = "Canceling build-kit download or extraction…";
+        _kitDownloadCts.Cancel();
+    }
     private void OpenLogs_Click(object sender, RoutedEventArgs e) => OpenExternal(Path.GetDirectoryName(_logPath)!);
     private void OpenKit_Click(object sender, RoutedEventArgs e)
     {
@@ -193,6 +256,8 @@ public partial class MainWindow : Window
     private async void CheckDependencies_Click(object sender, RoutedEventArgs e) => await CheckDependencies();
     private async Task<DependencyReport> RequireDependencies()
     {
+        if (_kitPath is not null && Path.GetFullPath(_kitPath).Length > BuildKitDownloader.MaxProjectPath && Environment.GetEnvironmentVariable("AO2DC_FSR") != "0")
+            throw new IOException("Build kit path exceeds the upstream 96-character FSR limit. Select a shorter path before importing or building.");
         StatusText.Text = "Checking build dependencies";
         var report = await ScanDependencies();
         if (!report.Ready) throw new IOException("Missing or outdated build tools: " + report.Missing +
@@ -329,22 +394,28 @@ public partial class MainWindow : Window
             throw;
         }
     }
-    private async Task ValidateSelectedTu()
+    private async Task<string> ValidateSelectedTu()
     {
-        string file = _tuPath ?? Path.Combine(_kitPath!, "title_update", TuName);
+        string installed = Path.Combine(_kitPath!, "title_update", TuName);
+        string file = File.Exists(_tuPath) ? _tuPath! : installed;
         if (!File.Exists(file) || !string.Equals(await HashAsync(file), TuHash, StringComparison.OrdinalIgnoreCase))
             throw new IOException("Title Update 1 is missing or its SHA-256 does not match the supported US update.");
+        if (!File.Exists(_tuPath)) TryLog("Using the verified Title Update 1 already in the build kit.");
+        return file;
     }
     private async Task InstallSelectedTu()
     {
-        await ValidateSelectedTu();
+        string source = await ValidateSelectedTu();
         string directory = Path.Combine(_kitPath!, "title_update");
         string target = Path.Combine(directory, TuName);
         if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Count() == 1 &&
-            File.Exists(target) && string.Equals(await HashAsync(target), TuHash, StringComparison.OrdinalIgnoreCase)) return;
+            File.Exists(target) && string.Equals(await HashAsync(target), TuHash, StringComparison.OrdinalIgnoreCase))
+        {
+            _tuPath = target; RememberPaths(); return;
+        }
         string stage = Path.Combine(_kitPath!, ".tu-import-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
-        File.Copy(_tuPath ?? target, Path.Combine(stage, TuName));
+        File.Copy(source, Path.Combine(stage, TuName));
         if (!string.Equals(await HashAsync(Path.Combine(stage, TuName)), TuHash, StringComparison.OrdinalIgnoreCase))
             throw new IOException("The copied title update failed validation.");
         SwapDirectory(stage, directory);
