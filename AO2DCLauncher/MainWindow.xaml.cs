@@ -5,169 +5,440 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
 using Velopack;
 using Velopack.Sources;
-using System.Windows;
 
 namespace AO2DCLauncher;
 
 public partial class MainWindow : Window
 {
-    // Target release documented in the upstream BUILDING.md.
     private static readonly (string File, string Sha256)[] Targets =
     {
         ("default.xex", "76de620af99c6a1f4c15972b726074e9c6219950842a50aecd45971dcf98bf38"),
         ("AO4.Main.xex", "bedc9c918716454fdf6573af154073052272597c8b43329ed24c62b62cc2c137"),
         ("Engine.BuildInfo.xex", "575af0d4d5ceb1e51c1a0fc5c918d35467d02b06fc11dc6fa765c7c5b5cb0e52")
     };
-    private const string ToolPage = "https://github.com/XboxDev/extract-xiso/releases/latest";
     private const string TuName = "TU_12K22DB_000001C000000.000000000008B";
     private const string TuHash = "12a417208649711a53687ea33be0049409b965cae7cd82d9406ed2bd536f5675";
-    private string? _isoPath, _kitPath, _toolPath;
-    private bool _busy, _verified;
-    private bool _checkingUpdates, _startupChecked;
-    private bool _restartingForUpdate;
-    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.3.1";
-    private readonly string _logPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "AO2DCLauncher", "launcher.log");
-
-    private string ToolConfigPath => Path.Combine(Path.GetDirectoryName(_logPath)!, "extractor-path.txt");
+    private const string KitPage = "https://github.com/BrewSparrow/AO2DC-Recomp/releases";
+    private static readonly string[] DlcNames = { "8BBB0270061C248F30443C9885CB502300E2C03D45", "9DDFDADC8879D83BEE746E3C54945866E095576745" };
+    private string? _source, _kitPath, _tuPath;
+    private bool _busy, _verified, _checkingUpdates, _startupChecked, _restartingForUpdate;
+    private bool _gameRunning;
+    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.0";
+    private readonly string _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AO2DCLauncher", "launcher.log");
+    private string PathsFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "install-paths.json");
+    private string SettingsFile => Path.Combine(_kitPath!, "settings", "hardware.toml");
+    private string BuildFolder => Path.Combine(_kitPath!, "out", "build", "win-amd64-release");
+    private string GameExe => Path.Combine(BuildFolder, "ArmyOfTwoTDC X360 Recomp.exe");
+    private string BuildMarker => Path.Combine(_kitPath!, ".launcher-build-tu1-ok");
+    private bool HasKit() => _kitPath is not null &&
+        File.Exists(Path.Combine(_kitPath, "build_from_dump.bat")) &&
+        File.Exists(Path.Combine(_kitPath, "ao2dc_manifest.toml"));
+    private bool HasSource() => _source is not null && (File.Exists(_source) || Directory.Exists(_source));
+    private bool HasTuSelection() => HasKit() && (_tuPath is not null && File.Exists(_tuPath) ||
+        File.Exists(Path.Combine(_kitPath!, "title_update", TuName)));
+    private bool HasOutput() => HasKit() && File.Exists(GameExe) &&
+        new[] { "ao2dc_AO4_Main.dll", "ao2dc_Engine_BuildInfo.dll", "rexruntime.dll", "rexgpu-xenos.dll" }
+          .All(f => File.Exists(Path.Combine(BuildFolder, f)));
+    private bool ReadyToPlay() => _verified && HasOutput() && File.Exists(BuildMarker);
+    private bool Locked => _busy || _checkingUpdates || _gameRunning;
 
     public MainWindow()
     {
         InitializeComponent();
-        VersionText.Text = $"US release • v{LauncherVersion} • Local ISO extraction";
-        TryLog($"Disc importer v{LauncherVersion} started.");
-        var preferred = Path.Combine(AppContext.BaseDirectory, "tools", "extract-xiso.exe");
-        if (File.Exists(preferred)) SetTool(preferred);
-        var projectTool = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "tools", "extract-xiso.exe"));
-        if (_toolPath is null && File.Exists(projectTool)) SetTool(projectTool);
-        if (_toolPath is null)
-        {
-            try
-            {
-                if (File.Exists(ToolConfigPath))
-                {
-                    string saved = File.ReadAllText(ToolConfigPath).Trim();
-                    if (Path.IsPathFullyQualified(saved) && File.Exists(saved)) SetTool(saved);
-                }
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-        TryLog("Select an ISO, the build kit and extract-xiso.exe. Then click Extract ISO.");
-        UpdateButtons("Waiting for input");
-    }
-
-    private void BrowseIso_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog
-        {
-            Title = "Select your Xbox 360 ISO",
-            Filter = "Disc image (*.iso)|*.iso",
-            CheckFileExists = true
-        };
-        if (dialog.ShowDialog() != true) return;
-        _isoPath = dialog.FileName;
-        IsoPathBox.Text = _isoPath;
-        var size = new FileInfo(_isoPath).Length;
-        IsoInfoText.Text = $"{size / 1073741824d:F2} GiB • Original image";
-        _verified = false;
-        TryLog($"Selected ISO: {_isoPath}");
-        UpdateButtons();
-    }
-
-    private async void BrowseKit_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFolderDialog { Title = "Select the folder containing build_from_dump.bat" };
-        if (dialog.ShowDialog() != true) return;
-        _kitPath = dialog.FolderName;
-        KitPathBox.Text = _kitPath;
-        _verified = false;
-        TryLog($"Selected build kit: {_kitPath}");
-        UpdateButtons();
-        if (HasKit() && File.Exists(Path.Combine(_kitPath, "assets", "default.xex")))
-        {
-            SetBusy(true, "Checking existing assets");
-            try
-            {
-                _verified = await VerifyAssetsAsync(Path.Combine(_kitPath, "assets"));
-                UpdateButtons(_verified ? "Existing assets verified" : "Existing assets not verified");
-            }
-            catch (Exception ex) { TryLog(ex.Message); }
-            finally { SetBusy(false); }
-        }
-    }
-
-    private void BrowseTool_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog
-        {
-            Title = "Choose extract-xiso.exe from XboxDev",
-            Filter = "extract-xiso.exe|extract-xiso.exe|Executable (*.exe)|*.exe",
-            CheckFileExists = true
-        };
-        if (dialog.ShowDialog() == true) SetTool(dialog.FileName);
-    }
-
-    private void SetTool(string path)
-    {
-        _toolPath = Path.GetFullPath(path);
-        ToolPathBox.Text = _toolPath;
-        TryLog($"Selected extractor: {_toolPath}");
+        VersionText.Text = $"US release  /  Launcher v{LauncherVersion}";
+        TryLog($"Launcher v{LauncherVersion} started.");
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(ToolConfigPath)!);
-            File.WriteAllText(ToolConfigPath, _toolPath);
+            if (File.Exists(PathsFile))
+            {
+                var paths = JsonSerializer.Deserialize<string?[]>(File.ReadAllText(PathsFile));
+                if (paths?.Length == 3)
+                {
+                    _source = paths[0]; _kitPath = paths[1]; _tuPath = paths[2];
+                }
+            }
         }
-        catch (IOException) { TryLog("Could not remember extractor location."); }
-        catch (UnauthorizedAccessException) { TryLog("Could not remember extractor location."); }
-        UpdateButtons();
+        catch (Exception ex) { TryLog($"Could not restore paths: {ex.Message}"); }
+        RefreshPaths(); LoadSettings(); UpdateButtons();
     }
 
-    private void DownloadTool_Click(object sender, RoutedEventArgs e) => OpenExternal(ToolPage);
+    private void RefreshPaths()
+    {
+        IsoPathBox.Text = _source ?? "";
+        KitPathBox.Text = _kitPath ?? "";
+        TuPathBox.Text = _tuPath ?? (HasKit() && File.Exists(Path.Combine(_kitPath!, "title_update", TuName)) ? Path.Combine(_kitPath!, "title_update", TuName) : "");
+        IsoInfoText.Text = HasSource() ? (Directory.Exists(_source) ? "Extracted disc folder" : "Disc image — built-in read-only extraction") : "Choose an ISO or a folder containing default.xex.";
+        DlcStatus.Text = HasKit() ? $"{DlcNames.Count(n => File.Exists(Path.Combine(_kitPath!, "dlc", n)))} of 2 supported DLC packages present." : "Select the native build kit first.";
+    }
+    private void RememberPaths()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PathsFile)!);
+            File.WriteAllText(PathsFile, JsonSerializer.Serialize(new[] { _source, _kitPath, _tuPath }));
+        }
+        catch (Exception ex) { TryLog($"Could not remember paths: {ex.Message}"); }
+        RefreshPaths(); UpdateButtons();
+    }
+    private void BrowseIso_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Select your Xbox 360 ISO", Filter = "Disc image (*.iso)|*.iso", CheckFileExists = true };
+        if (dialog.ShowDialog() == true) { _source = dialog.FileName; RememberPaths(); }
+    }
+    private void BrowseFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Choose the extracted disc folder containing default.xex" };
+        if (dialog.ShowDialog() == true) { _source = dialog.FolderName; RememberPaths(); }
+    }
+    private async void BrowseKit_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Choose the extracted native build kit" };
+        if (dialog.ShowDialog() != true) return;
+        _kitPath = dialog.FolderName; _verified = false; RememberPaths(); LoadSettings();
+        if (HasKit() && Directory.Exists(Path.Combine(_kitPath!, "assets"))) await VerifyInstalled();
+    }
+    private void BrowseTu_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Select your Title Update 1 package", Filter = "All files (*.*)|*.*", CheckFileExists = true };
+        if (dialog.ShowDialog() == true) { _tuPath = dialog.FileName; RememberPaths(); }
+    }
+
+    private void DownloadKit_Click(object sender, RoutedEventArgs e) => OpenExternal(KitPage);
     private void OpenLogs_Click(object sender, RoutedEventArgs e) => OpenExternal(Path.GetDirectoryName(_logPath)!);
+    private void OpenKit_Click(object sender, RoutedEventArgs e)
+    {
+        if (HasKit()) OpenExternal(_kitPath!);
+    }
     private void OpenExternal(string path)
     {
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
         catch (Exception ex) { TryLog($"Could not open: {ex.Message}"); }
     }
-
-    private bool HasKit() => _kitPath is not null && File.Exists(Path.Combine(_kitPath, "build_from_dump.bat"));
     private void UpdateButtons(string? status = null)
     {
-        bool hasIso = _isoPath is not null && File.Exists(_isoPath);
-        bool hasTool = _toolPath is not null && File.Exists(_toolPath);
-        ExtractButton.IsEnabled = !_busy && hasIso && HasKit() && hasTool;
-        BuildButton.IsEnabled = !_busy && HasKit() && _verified;
-        InputsPanel.IsEnabled = !_busy;
-        UpdateButton.IsEnabled = !_busy && !_checkingUpdates;
+        ExtractButton.IsEnabled = !Locked && HasSource() && HasKit() && HasTuSelection();
+        BuildButton.IsEnabled = !Locked && HasKit() && HasTuSelection() && Directory.Exists(Path.Combine(_kitPath!, "assets"));
+        VerifyButton.IsEnabled = !Locked && HasKit();
+        PlayButton.IsEnabled = !Locked && ReadyToPlay();
+        InputsPanel.IsEnabled = !Locked;
+        SettingsPanel.IsEnabled = !Locked;
+        UpdateButton.IsEnabled = !Locked;
+        InstallState.Text = ReadyToPlay() ? "Installed — ready to play" : _verified ? "Files verified — build required" : "Installation not verified";
         if (status is not null) StatusText.Text = status;
-        else if (_busy) return;
-        else if (_verified) StatusText.Text = "Assets verified";
-        else if (_kitPath is not null && !HasKit()) StatusText.Text = "Wrong build-kit folder";
-        else StatusText.Text = ExtractButton.IsEnabled ? "Ready to extract" : "Waiting for input";
+        else if (!Locked) StatusText.Text = ReadyToPlay() ? "Ready to play" :
+            _kitPath is not null && !HasKit() ? "Choose the folder containing build_from_dump.bat and ao2dc_manifest.toml" :
+            ExtractButton.IsEnabled ? "Ready to install" : "Select the required files";
     }
-
     private void SetBusy(bool busy, string? status = null)
     {
         _busy = busy;
         Progress.IsIndeterminate = busy;
-        Progress.Value = !busy && _verified ? 100 : 0;
+        if (!busy) Progress.Value = _verified ? 100 : 0;
         UpdateButtons(status ?? StatusText.Text);
     }
-
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         if (_startupChecked) return;
         _startupChecked = true;
+        if (HasKit() && Directory.Exists(Path.Combine(_kitPath!, "assets"))) await VerifyInstalled();
         await CheckLauncherUpdatesAsync(startup: true);
     }
+    private async void Update_Click(object sender, RoutedEventArgs e) => await CheckLauncherUpdatesAsync(startup: false);
+    private static string BackupName(string path) => path + "-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8];
+    private static bool Same(string a, string b) => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
+    private static bool Within(string a, string b) => Same(a, b) || Path.GetFullPath(a).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    private async void Update_Click(object sender, RoutedEventArgs e) =>
-        await CheckLauncherUpdatesAsync(startup: false);
-
+    private async void Extract_Click(object sender, RoutedEventArgs e)
+    {
+        if (Locked || !ExtractButton.IsEnabled) return;
+        if (!ConfirmBuild("Import your disc and run the selected native build kit? Existing assets and title update folders, if replaced, will be backed up.")) return;
+        SetBusy(true, "Importing game");
+        _verified = false;
+        string kit = _kitPath!, source = _source!, assets = Path.Combine(kit, "assets");
+        string stage = Path.Combine(kit, ".import-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await ValidateSelectedTu();
+            if (!Same(source, assets))
+            {
+                if (Within(source, assets) || Within(stage, source))
+                    throw new IOException("Choose a source outside the existing assets folder and separate from the build kit.");
+                if (File.Exists(source) && new DriveInfo(Path.GetPathRoot(kit)!).AvailableFreeSpace < new FileInfo(source).Length + 256L * 1024 * 1024)
+                    throw new IOException("Free at least the ISO size plus 256 MiB for extraction, and additional space for the build.");
+                TryLog($"Importing into: {stage}");
+                Progress.IsIndeterminate = false; Progress.Value = 0;
+                var progress = new Progress<double>(p => Progress.Value = Math.Clamp(p, 0, 100));
+                await Task.Run(() =>
+                {
+                    if (Directory.Exists(source)) CopyTree(source, stage);
+                    else DiscImage.Extract(source, stage, progress);
+                });
+                Progress.IsIndeterminate = true;
+                StatusText.Text = "Verifying disc hashes";
+                if (!await VerifyAssetsAsync(stage)) throw new IOException("Unsupported disc layout or hashes. Existing files were not replaced.");
+                SwapDirectory(stage, assets);
+            }
+            await InstallSelectedTu();
+            await BuildCore();
+        }
+        catch (Exception ex) { ReportError("Installation failed", ex); }
+        finally
+        {
+            if (Directory.Exists(stage)) TryLog($"Uninstalled staging files preserved: {stage}");
+            RefreshPaths(); LoadSettings(); SetBusy(false);
+        }
+    }
+    private static void CopyTree(string source, string dest)
+    {
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Linked source directories are not supported.");
+        Directory.CreateDirectory(dest);
+        foreach (string file in Directory.EnumerateFiles(source))
+        {
+            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new IOException("Linked files are not supported.");
+            File.Copy(file, Path.Combine(dest, Path.GetFileName(file)));
+        }
+        foreach (string directory in Directory.EnumerateDirectories(source))
+            CopyTree(directory, Path.Combine(dest, Path.GetFileName(directory)));
+    }
+    private void SwapDirectory(string staging, string destination)
+    {
+        string? backup = null;
+        if (Directory.Exists(destination))
+        {
+            backup = BackupName(destination);
+            Directory.Move(destination, backup);
+            TryLog($"Previous files preserved: {backup}");
+        }
+        try { Directory.Move(staging, destination); }
+        catch
+        {
+            if (backup is not null && !Directory.Exists(destination)) Directory.Move(backup, destination);
+            throw;
+        }
+    }
+    private async Task ValidateSelectedTu()
+    {
+        string file = _tuPath ?? Path.Combine(_kitPath!, "title_update", TuName);
+        if (!File.Exists(file) || !string.Equals(await HashAsync(file), TuHash, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Title Update 1 is missing or its SHA-256 does not match the supported US update.");
+    }
+    private async Task InstallSelectedTu()
+    {
+        await ValidateSelectedTu();
+        string directory = Path.Combine(_kitPath!, "title_update");
+        string target = Path.Combine(directory, TuName);
+        if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Count() == 1 &&
+            File.Exists(target) && string.Equals(await HashAsync(target), TuHash, StringComparison.OrdinalIgnoreCase)) return;
+        string stage = Path.Combine(_kitPath!, ".tu-import-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stage);
+        File.Copy(_tuPath ?? target, Path.Combine(stage, TuName));
+        if (!string.Equals(await HashAsync(Path.Combine(stage, TuName)), TuHash, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("The copied title update failed validation.");
+        SwapDirectory(stage, directory);
+        _tuPath = target; RememberPaths();
+    }
+    private async Task<bool> VerifyAll()
+    {
+        if (!HasKit()) return false;
+        if (!await VerifyAssetsAsync(Path.Combine(_kitPath!, "assets"))) return false;
+        string tu = Path.Combine(_kitPath!, "title_update");
+        string file = Path.Combine(tu, TuName);
+        if (!File.Exists(file) || Directory.EnumerateFileSystemEntries(tu).Count() != 1 ||
+            !string.Equals(await HashAsync(file), TuHash, StringComparison.OrdinalIgnoreCase))
+        { TryLog("Title Update 1 is missing, mismatched or accompanied by extra files."); return false; }
+        TryLog("Required Title Update 1 verified.");
+        return true;
+    }
+    private async void Verify_Click(object sender, RoutedEventArgs e) => await VerifyInstalled();
+    private async Task VerifyInstalled()
+    {
+        if (Locked || !HasKit()) return;
+        SetBusy(true, "Verifying installed files");
+        try { _verified = await VerifyAll(); StatusText.Text = _verified ? (ReadyToPlay() ? "Ready to play" : "Verified — build once to enable Play") : "Verification failed — see Diagnostics"; }
+        catch (Exception ex) { _verified = false; ReportError("Verification failed", ex); }
+        finally { SetBusy(false); }
+    }
+    private static bool ConfirmBuild(string message) => MessageBox.Show(message + "\n\nOnly run a trusted build kit. Its C++ compiler dependencies are required and the first build may take 30–90 minutes.",
+        "Local recompilation", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+    private async void Build_Click(object sender, RoutedEventArgs e)
+    {
+        if (Locked || !BuildButton.IsEnabled || !ConfirmBuild("Build the verified game files with the selected kit?")) return;
+        SetBusy(true, "Checking build prerequisites");
+        try { await InstallSelectedTu(); await BuildCore(); }
+        catch (Exception ex) { ReportError("Build failed", ex); }
+        finally { RefreshPaths(); LoadSettings(); SetBusy(false); }
+    }
+    private async Task BuildCore()
+    {
+        _verified = false;
+        if (File.Exists(BuildMarker)) File.Delete(BuildMarker);
+        StatusText.Text = "Verifying game and title update";
+        _verified = await VerifyAll();
+        if (!_verified) throw new IOException("Game or title update verification failed.");
+        StatusText.Text = "Compiling locally — see Diagnostics";
+        var start = new ProcessStartInfo("cmd.exe") { WorkingDirectory = _kitPath! };
+        start.ArgumentList.Add("/d"); start.ArgumentList.Add("/c"); start.ArgumentList.Add("build_from_dump.bat");
+        start.Environment["AO2DC_NO_PAUSE"] = "1";
+        int result = await RunProcessAsync(start);
+        TryLog($"Build exited with code {result}.");
+        if (result != 0 || !HasOutput()) throw new IOException("Build did not produce the complete native executable. See Diagnostics.");
+        File.WriteAllText(BuildMarker, TuHash);
+        StatusText.Text = "Build complete — ready to play";
+    }
+    private async void Play_Click(object sender, RoutedEventArgs e)
+    {
+        if (Locked || !ReadyToPlay()) return;
+        SetBusy(true, "Checking game files");
+        try
+        {
+            _verified = await VerifyAll();
+            if (!_verified || !ReadyToPlay()) throw new IOException("Game files or build are not verified.");
+            using var process = Process.Start(new ProcessStartInfo(GameExe) { WorkingDirectory = BuildFolder, UseShellExecute = false }) ?? throw new IOException("Could not start game.");
+            _gameRunning = true;
+            SetBusy(false, "Game running");
+            await process.WaitForExitAsync();
+            TryLog($"Game exited with code {process.ExitCode}.");
+            StatusText.Text = "Game closed";
+        }
+        catch (Exception ex) { ReportError("Launch failed", ex); }
+        finally { _gameRunning = false; SetBusy(false); LoadSettings(); }
+    }
+    private void ReportError(string title, Exception ex)
+    {
+        TryLog($"{title}: {ex.Message}"); StatusText.Text = title + " — see Diagnostics";
+        MessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+    private void ImportDlc_Click(object sender, RoutedEventArgs e)
+    {
+        if (Locked || !HasKit()) { MessageBox.Show("Select the native build kit first."); return; }
+        var dialog = new OpenFileDialog { Title = "Choose your DLC packages", Multiselect = true, Filter = "All files (*.*)|*.*" };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            if (dialog.FileNames.Any(f => !DlcNames.Contains(Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)))
+                throw new IOException("Only the two supported DLC package filenames are accepted. DLC is optional.");
+            string dest = Path.Combine(_kitPath!, "dlc"); Directory.CreateDirectory(dest);
+            foreach (string file in dialog.FileNames)
+            {
+                string target = Path.Combine(dest, Path.GetFileName(file));
+                if (Same(file, target)) continue;
+                if (File.Exists(target)) { TryLog("DLC already exists; skipped: " + target); continue; }
+                File.Copy(file, target); TryLog("DLC copied: " + target);
+            }
+            RefreshPaths();
+        }
+        catch (Exception ex) { ReportError("DLC import failed", ex); }
+    }
+    private static string? ReadSetting(string text, string key)
+    {
+        // Upstream hardware.toml is a flat generated cvar file.
+        var pattern = @"(?m)^[ \t]*" + Regex.Escape(key) + @"[ \t]*=[ \t]*(?<v>""[^""\r\n]*""|true|false|[0-9]+)[ \t]*(?=#|\r?$)";
+        var matches = Regex.Matches(text, pattern);
+        if (matches.Count != 1) return null;
+        return matches[0].Groups["v"].Value.Trim('"');
+    }
+    private static string WriteSetting(string text, string key, string value)
+    {
+        var pattern = @"(?m)^(?<prefix>[ \t]*" + Regex.Escape(key) + @"[ \t]*=[ \t]*)(?<v>""[^""\r\n]*""|true|false|[0-9]+)(?<suffix>[ \t]*(?:#[^\r\n]*)?)(?=\r?$)";
+        var matches = Regex.Matches(text, pattern);
+        if (matches.Count != 1) throw new IOException($"Unsupported or missing setting: {key}. Open the full settings file instead.");
+        return Regex.Replace(text, pattern, m => m.Groups["prefix"].Value + value + m.Groups["suffix"].Value);
+    }
+    private static string WriteOptional(string text, string key, string value, string defaultValue)
+    {
+        if (Regex.IsMatch(text, @"(?m)^[ \t]*" + Regex.Escape(key) + @"[ \t]*="))
+            return WriteSetting(text, key, value);
+        if (value == defaultValue) return text;
+        return text.TrimEnd('\r', '\n') + Environment.NewLine + key + " = " + value + Environment.NewLine;
+    }
+    private static void SelectTag(ComboBox box, string? value)
+    {
+        box.SelectedIndex = -1;
+        foreach (var item in box.Items.OfType<ComboBoxItem>())
+            if (string.Equals(item.Tag as string, value, StringComparison.OrdinalIgnoreCase)) { box.SelectedItem = item; break; }
+    }
+    private static string? SelectedTag(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Tag as string;
+    private void LoadSettings()
+    {
+        try
+        {
+            if (!HasKit() || !File.Exists(SettingsFile))
+            {
+                SettingsInfo.Text = "Select a build kit containing settings/hardware.toml.";
+                SettingsFields.IsEnabled = false;
+                return;
+            }
+            string text = File.ReadAllText(SettingsFile);
+            bool? Bool(string key) => bool.TryParse(ReadSetting(text, key), out bool v) ? v : null;
+            FullscreenBox.IsChecked = Bool("fullscreen"); FullscreenBox.IsEnabled = FullscreenBox.IsChecked.HasValue;
+            KeyboardBox.IsChecked = Bool("mnk_mode"); KeyboardBox.IsEnabled = KeyboardBox.IsChecked.HasValue;
+            MouseBox.IsChecked = Bool("mnk_mouse"); MouseBox.IsEnabled = MouseBox.IsChecked.HasValue;
+            string? width = ReadSetting(text, "window_width"), height = ReadSetting(text, "window_height");
+            SelectTag(WindowSizeBox, width + "," + height);
+            WindowSizeBox.IsEnabled = width is not null && height is not null;
+            string? scaling = ReadSetting(text, "present_effect");
+            SelectTag(ScalingBox, scaling); ScalingBox.IsEnabled = scaling is not null;
+            SelectTag(RendererBox, ReadSetting(text, "gpu_backend") ?? "d3d12");
+            SelectTag(ResolutionBox, ReadSetting(text, "resolution_scale") ?? "1");
+            SelectTag(FrameRateBox, ReadSetting(text, "ao2dc_frame_rate") ?? "0");
+            SettingsInfo.Text = "Edit the selected kit's hardware settings. Changes take effect on next launch; unlisted values are preserved.";
+            SettingsFields.IsEnabled = true;
+        }
+        catch (Exception ex) { SettingsInfo.Text = "Could not read settings: " + ex.Message; SettingsFields.IsEnabled = false; TryLog(SettingsInfo.Text); }
+    }
+    private void ReloadSettings_Click(object sender, RoutedEventArgs e) => LoadSettings();
+    private void OpenSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (HasKit() && File.Exists(SettingsFile)) OpenExternal(SettingsFile);
+    }
+    private void SaveSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (Locked || !HasKit() || !File.Exists(SettingsFile)) return;
+        try
+        {
+            string file = SettingsFile, original = File.ReadAllText(file), updated = original;
+            // Refuse sectioned TOML; our supported upstream configuration is flat.
+            if (Regex.IsMatch(original, @"(?m)^\s*\[")) throw new IOException("This configuration has TOML sections. Use the full settings file instead.");
+            void SetBool(CheckBox box, string key)
+            {
+                if (box.IsEnabled && box.IsChecked is bool v) updated = WriteSetting(updated, key, v ? "true" : "false");
+            }
+            SetBool(FullscreenBox, "fullscreen"); SetBool(KeyboardBox, "mnk_mode"); SetBool(MouseBox, "mnk_mouse");
+            if (WindowSizeBox.IsEnabled && SelectedTag(WindowSizeBox) is string size)
+            {
+                string[] dimensions = size.Split(',');
+                updated = WriteSetting(updated, "window_width", dimensions[0]);
+                updated = WriteSetting(updated, "window_height", dimensions[1]);
+            }
+            if (ScalingBox.IsEnabled && SelectedTag(ScalingBox) is string scaling)
+                updated = WriteSetting(updated, "present_effect", "\"" + scaling + "\"");
+            if (SelectedTag(RendererBox) is string renderer)
+                updated = WriteOptional(updated, "gpu_backend", "\"" + renderer + "\"", "\"d3d12\"");
+            if (SelectedTag(ResolutionBox) is string scale)
+                updated = WriteOptional(updated, "resolution_scale", scale, "1");
+            if (SelectedTag(FrameRateBox) is string rate && rate != (ReadSetting(original, "ao2dc_frame_rate") ?? "0"))
+            {
+                updated = WriteOptional(updated, "ao2dc_frame_rate", rate, "0");
+                if (rate == "60") updated = WriteOptional(updated, "video_mode_refresh_rate", "60", "");
+                updated = WriteOptional(updated, "readback_resolve", rate == "60" ? "\"fast\"" : "\"full\"", "");
+            }
+            if (updated != original)
+            {
+                string tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllText(tmp, updated);
+                File.Replace(tmp, file, BackupName(file));
+                TryLog("Hardware settings saved; original backed up.");
+            }
+            SettingsInfo.Text = "Settings saved. Restart the game to apply changes.";
+        }
+        catch (Exception ex) { ReportError("Settings not saved", ex); }
+    }
     private static string? GetUpdateRepository()
     {
         // Written by the release workflow from the repository that published this app.
@@ -183,7 +454,7 @@ public partial class MainWindow : Window
 
     private async Task CheckLauncherUpdatesAsync(bool startup)
     {
-        if (_busy || _checkingUpdates) return;
+        if (_busy || _checkingUpdates || _gameRunning) return;
         _checkingUpdates = true;
         UpdateButtons(StatusText.Text);
         try
@@ -217,7 +488,7 @@ public partial class MainWindow : Window
 
             UpdateStatus.Text = $"v{update.TargetFullRelease.Version} available";
             TryLog($"New launcher release available: {update.TargetFullRelease.Version}");
-            if (_busy) return; // Never interrupt an extraction or build.
+            if (_busy || _gameRunning) return; // Never interrupt an extraction, build or game.
             if (MessageBox.Show(
                 $"Launcher version {update.TargetFullRelease.Version} is available. Download it and restart the launcher? Game files and build-kit contents will not be updated.",
                 "Launcher update", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
@@ -255,99 +526,6 @@ public partial class MainWindow : Window
         {
             _checkingUpdates = false;
             UpdateButtons(StatusText.Text);
-        }
-    }
-
-    private static bool IsUnder(string file, string directory)
-    {
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)) + Path.DirectorySeparatorChar;
-        return Path.GetFullPath(file).StartsWith(root, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private async void Extract_Click(object sender, RoutedEventArgs e)
-    {
-        if (_busy || !ExtractButton.IsEnabled || _isoPath is null || _kitPath is null || _toolPath is null) return;
-        var iso = _isoPath;
-        var kit = _kitPath;
-        var tool = _toolPath;
-        var assets = Path.Combine(kit, "assets");
-        if (IsUnder(iso, assets) || IsUnder(tool, assets))
-        {
-            MessageBox.Show("Move the original ISO or extraction utility outside the assets folder first.",
-                "Unsafe folder location", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-        if (Directory.Exists(assets) &&
-            MessageBox.Show("If validation passes, the current assets folder will be renamed to a backup and replaced with the newly extracted files. Continue?",
-                "Preserve existing assets", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-
-        string stage = Path.Combine(kit, $".iso-import-{Guid.NewGuid():N}");
-        string extracted = Path.Combine(stage, "disc");
-        _verified = false;
-        SetBusy(true, "Extracting ISO");
-        try
-        {
-            if (Path.GetPathRoot(kit) is string root && root.Length > 0 && !root.StartsWith(@"\\"))
-            {
-                var drive = new DriveInfo(root);
-                if (drive.AvailableFreeSpace < new FileInfo(iso).Length + 256L * 1024 * 1024)
-                    throw new IOException("Not enough free space on the build-kit drive. Free at least the ISO size plus 256 MiB.");
-            }
-            Directory.CreateDirectory(stage);
-            TryLog($"Temporary destination: {extracted}");
-            // Documented extract mode: extract-xiso <iso> -d <directory>.
-            // No rewrite flags, and arguments are passed directly (no shell).
-            var start = new ProcessStartInfo(tool) { WorkingDirectory = stage };
-            start.ArgumentList.Add(iso);
-            start.ArgumentList.Add("-d");
-            start.ArgumentList.Add(extracted);
-            TryLog("Starting extract-xiso. This can take several minutes.");
-            int exit = await RunProcessAsync(start);
-            if (exit != 0) throw new IOException($"Extractor exited with code {exit}. Check the log.");
-            if (!Directory.Exists(extracted))
-                throw new IOException("Extractor did not create the requested output folder.");
-            StatusText.Text = "Verifying extracted files";
-            if (!await VerifyAssetsAsync(extracted))
-            {
-                TryLog("The extracted files do not match the documented build target. The current assets folder was not changed.");
-                StatusText.Text = "Extraction needs review";
-                return;
-            }
-
-            string? backup = null;
-            if (Directory.Exists(assets))
-            {
-                backup = Path.Combine(kit, $"assets-backup-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}");
-                Directory.Move(assets, backup);
-                TryLog($"Previous assets preserved: {backup}");
-            }
-            try { Directory.Move(extracted, assets); }
-            catch
-            {
-                if (backup is not null && !Directory.Exists(assets)) Directory.Move(backup, assets);
-                throw;
-            }
-            _verified = true;
-            TryLog($"Verified game files staged: {assets}");
-            TryLog("Extraction complete. You can stop here or use Run build when ready.");
-            StatusText.Text = "Extraction complete";
-            try
-            {
-                if (Directory.Exists(stage) && !Directory.EnumerateFileSystemEntries(stage).Any())
-                    Directory.Delete(stage);
-            }
-            catch (IOException) { /* Harmless leftover empty staging folder. */ }
-            catch (UnauthorizedAccessException) { /* Harmless leftover empty staging folder. */ }
-        }
-        catch (Exception ex)
-        {
-            TryLog($"Extraction failed: {ex.Message}");
-            StatusText.Text = "Extraction failed";
-        }
-        finally
-        {
-            if (!_verified && Directory.Exists(stage)) TryLog($"Partial or unverified extraction preserved at: {stage}");
-            SetBusy(false);
         }
     }
 
@@ -391,39 +569,6 @@ public partial class MainWindow : Window
         return Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant();
     });
 
-    private async void Build_Click(object sender, RoutedEventArgs e)
-    {
-        if (_busy || !_verified || _kitPath is null) return;
-        var kit = _kitPath;
-        SetBusy(true, "Checking build prerequisites");
-        try
-        {
-            _verified = await VerifyAssetsAsync(Path.Combine(kit, "assets"));
-            if (!_verified) { StatusText.Text = "Assets not verified"; return; }
-            var tu = Path.Combine(kit, "title_update", TuName);
-            if (!File.Exists(tu) || !string.Equals(await HashAsync(tu), TuHash, StringComparison.OrdinalIgnoreCase))
-            {
-                TryLog($"Required Title Update 1 is missing or mismatched: {tu}");
-                StatusText.Text = "Check Title Update 1";
-                return;
-            }
-            if (MessageBox.Show("Run the existing build kit? Its compiler dependencies are still required.",
-                "Start build", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-            { StatusText.Text = "Assets verified"; return; }
-            StatusText.Text = "Building";
-            var start = new ProcessStartInfo("cmd.exe") { WorkingDirectory = kit };
-            start.ArgumentList.Add("/d");
-            start.ArgumentList.Add("/c");
-            start.ArgumentList.Add("build_from_dump.bat");
-            start.Environment["AO2DC_NO_PAUSE"] = "1";
-            int result = await RunProcessAsync(start);
-            TryLog($"Build exited with code {result}.");
-            StatusText.Text = result == 0 ? "Build finished" : "Build failed — see log";
-        }
-        catch (Exception ex) { TryLog($"Build error: {ex.Message}"); StatusText.Text = "Build error"; }
-        finally { SetBusy(false); }
-    }
-
     private async Task<int> RunProcessAsync(ProcessStartInfo start)
     {
         start.UseShellExecute = false;
@@ -446,9 +591,9 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
-        if (!_busy || _restartingForUpdate) return;
+        if ((!_busy && !_checkingUpdates && !_gameRunning) || _restartingForUpdate) return;
         e.Cancel = true;
-        MessageBox.Show("Wait for extraction or the build to finish before closing.", "Work in progress");
+        MessageBox.Show("Wait for the current operation or game to finish before closing.", "Work in progress");
     }
 
     private void TryLog(string line)
