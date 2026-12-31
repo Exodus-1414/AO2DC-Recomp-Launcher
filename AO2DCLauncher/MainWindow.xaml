@@ -108,6 +108,18 @@
       </DockPanel>
       <Border Background="#191613" BorderBrush="#554438" BorderThickness="1" Padding="14" Margin="0,18,0,0">
        <StackPanel>
+        <TextBlock Text="Build dependencies" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
+        <TextBlock x:Name="DependenciesStatus" Text="Checking compiler tools…" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        <TextBlock x:Name="DependenciesDetails" Style="{StaticResource Sub}" Text="LLVM, Git, CMake, Ninja and Visual Studio C++ x64."/>
+        <WrapPanel HorizontalAlignment="Right">
+         <Button x:Name="VsSetupButton" Content="Visual Studio setup" Click="VsSetup_Click" IsEnabled="False"/>
+         <Button x:Name="CheckDependenciesButton" Content="Check dependencies" Click="CheckDependencies_Click"/>
+         <Button x:Name="InstallDependenciesButton" Style="{StaticResource Primary}" Content="Install missing dependencies" Click="InstallDependencies_Click" IsEnabled="False"/>
+        </WrapPanel>
+       </StackPanel>
+      </Border>
+      <Border Background="#191613" BorderBrush="#554438" BorderThickness="1" Padding="14" Margin="0,18,0,0">
+       <StackPanel>
         <TextBlock x:Name="InstallState" Text="Not installed" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
         <TextBlock Style="{StaticResource Sub}" Text="Install &amp; build imports the files, checks their SHA-256 hashes and runs the native build in the background. The original ISO is preserved."/>
         <WrapPanel HorizontalAlignment="Right">

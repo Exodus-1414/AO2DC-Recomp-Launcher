@@ -2,7 +2,7 @@
 
 ## Current baseline — v0.4.0
 
-The GitHub release was published with a Windows installer and Velopack update packages. Its workflow successfully ran synthetic importer tests, built the launcher and packaged the update. Actual disc extraction, the user's native recompilation, and gameplay have not yet been confirmed.
+The GitHub release was published with a Windows installer and Velopack update packages. Its workflow successfully ran synthetic importer tests, built the launcher and packaged the update. The owner confirmed real-disc extraction and matching XEX/TU1 hashes via the launcher log. Native build stopped at tool discovery: Clang and Git were not found. Gameplay is not confirmed.
 
 ### Implemented (launcher level)
 
@@ -17,17 +17,18 @@ The GitHub release was published with a Windows installer and Velopack update pa
 
 ### Milestone 1 — Verify the existing installation flow
 
-- [ ] Test importer using the owner's US Media ID 60F8EF51 disc; compare extracted layout and hashes against upstream documentation.
-- [ ] Confirm TU1 import and the complete native build using the official kit and required toolchain.
+- [x] Test importer using the owner's US Media ID 60F8EF51 disc; launcher log confirms layout and all three upstream XEX hashes.
+- [x] Confirm Title Update 1 import and required SHA-256 verification.
+- [ ] Complete native build using the official kit and required toolchain (blocked on missing Clang and Git in the reported log).
 - [ ] Confirm first launch and gameplay, settings persistence, update behavior and diagnostic logs on Windows.
 - [ ] Review malformed disc handling, low disk space, reparse-point handling, recovery after failed builds, and external settings changes. Add synthetic regressions where possible.
 - [ ] Document reproducible issues with sanitized logs, then fix and retest individually.
 
 ### Milestone 2 — Reduce initial setup
 
-- [ ] Detect and report missing native dependencies before starting the build.
+- [ ] Validate the proposed v0.4.1 dependency preflight and interactive WinGet installer on Windows. The implementation checks detected tools and refreshes the build child PATH without changing global settings.
 - [ ] Design an optional, owner-approved build-kit downloader from official upstream releases with pinned version, integrity checks, safe extraction, and a distinct install directory.
-- [ ] Add an opt-in prerequisite installer from verified official sources, with clear permissions, estimates and progress. No silent privileged installation.
+- [ ] Smoke-test the opt-in individual WinGet tool installer and separate Visual Studio C++ setup; no silent privileged installation.
 - [ ] Provide an approachable first-run wizard with a repair/retry path and preserve existing installations and backups.
 
 ### Milestone 3 — Polish and stability

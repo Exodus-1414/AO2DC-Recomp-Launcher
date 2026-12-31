@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Launcher version (for example 0.4.0)
+        description: Launcher version (for example 0.4.1)
         required: true
-        default: '0.4.0'
+        default: '0.4.1'
         type: string
 
 # Only the release workflow needs write access. No personal token is embedded in the app.
@@ -39,7 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ($env:RELEASE_VERSION -notmatch '^\d+\.\d+\.\d+$') {
-            throw 'Use a three-part numeric version such as 0.4.0.'
+            throw 'Use a three-part numeric version such as 0.4.1.'
           }
           & gh release view ("v" + $env:RELEASE_VERSION) --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) {
@@ -52,6 +52,9 @@ jobs:
 
       - name: Test disc importer with synthetic fixtures
         run: dotnet run --project tests/DiscImporter.Tests/DiscImporter.Tests.csproj -c Release
+
+      - name: Test dependency preflight policy
+        run: dotnet run --project tests/DependencyChecker.Tests/DependencyChecker.Tests.csproj -c Release
 
       - name: Build Windows launcher
         shell: pwsh

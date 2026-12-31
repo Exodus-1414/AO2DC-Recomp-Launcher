@@ -1,0 +1,31 @@
+name: Validate launcher changes
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    # Only owner-controlled branches, no fork code or secrets.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Test disc importer
+        run: dotnet run --project tests/DiscImporter.Tests/DiscImporter.Tests.csproj -c Release
+      - name: Test dependency preflight policy
+        run: dotnet run --project tests/DependencyChecker.Tests/DependencyChecker.Tests.csproj -c Release
+      - name: Build Windows launcher
+        run: dotnet build AO2DCLauncher/AO2DCLauncher.csproj -c Release

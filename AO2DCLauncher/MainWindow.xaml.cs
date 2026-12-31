@@ -28,7 +28,8 @@ public partial class MainWindow : Window
     private string? _source, _kitPath, _tuPath;
     private bool _busy, _verified, _checkingUpdates, _startupChecked, _restartingForUpdate;
     private bool _gameRunning;
-    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.0";
+    private DependencyReport? _dependencies;
+    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.1";
     private readonly string _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AO2DCLauncher", "launcher.log");
     private string PathsFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "install-paths.json");
     private string SettingsFile => Path.Combine(_kitPath!, "settings", "hardware.toml");
@@ -121,9 +122,13 @@ public partial class MainWindow : Window
     }
     private void UpdateButtons(string? status = null)
     {
-        ExtractButton.IsEnabled = !Locked && HasSource() && HasKit() && HasTuSelection();
-        BuildButton.IsEnabled = !Locked && HasKit() && HasTuSelection() && Directory.Exists(Path.Combine(_kitPath!, "assets"));
+        bool toolsReady = _dependencies?.Ready == true;
+        ExtractButton.IsEnabled = !Locked && toolsReady && HasSource() && HasKit() && HasTuSelection();
+        BuildButton.IsEnabled = !Locked && toolsReady && HasKit() && HasTuSelection() && Directory.Exists(Path.Combine(_kitPath!, "assets"));
         VerifyButton.IsEnabled = !Locked && HasKit();
+        CheckDependenciesButton.IsEnabled = !Locked;
+        InstallDependenciesButton.IsEnabled = !Locked && _dependencies?.WingetPath is not null && _dependencies.Installable.Count > 0;
+        VsSetupButton.IsEnabled = !Locked && _dependencies?.Items.Any(i => i.PackageId is null && !i.Ready) == true;
         PlayButton.IsEnabled = !Locked && ReadyToPlay();
         InputsPanel.IsEnabled = !Locked;
         SettingsPanel.IsEnabled = !Locked;
@@ -132,6 +137,7 @@ public partial class MainWindow : Window
         if (status is not null) StatusText.Text = status;
         else if (!Locked) StatusText.Text = ReadyToPlay() ? "Ready to play" :
             _kitPath is not null && !HasKit() ? "Choose the folder containing build_from_dump.bat and ao2dc_manifest.toml" :
+            HasKit() && _dependencies?.Ready == false ? "Missing build tools — check Build dependencies" :
             ExtractButton.IsEnabled ? "Ready to install" : "Select the required files";
     }
     private void SetBusy(bool busy, string? status = null)
@@ -145,10 +151,110 @@ public partial class MainWindow : Window
     {
         if (_startupChecked) return;
         _startupChecked = true;
+        await CheckDependencies();
         if (HasKit() && Directory.Exists(Path.Combine(_kitPath!, "assets"))) await VerifyInstalled();
         await CheckLauncherUpdatesAsync(startup: true);
     }
     private async void Update_Click(object sender, RoutedEventArgs e) => await CheckLauncherUpdatesAsync(startup: false);
+    private async Task<DependencyReport> ScanDependencies()
+    {
+        DependenciesStatus.Text = "Checking build tools…";
+        var report = await Task.Run(DependencyChecker.ScanAsync);
+        _dependencies = report;
+        DependenciesStatus.Text = report.Ready ? "All 5 build tools detected" : "Missing or outdated: " + report.Missing;
+        DependenciesDetails.Text = string.Join(Environment.NewLine, report.Items.Select(i =>
+            (i.Ready ? "Ready: " : "Action needed: ") + i.Name + " — " + i.Detail));
+        if (report.WingetPath is null && report.Installable.Count > 0)
+            DependenciesDetails.Text += Environment.NewLine + "WinGet unavailable. Install or update Microsoft App Installer, or install these tools from their official sites.";
+        foreach (var item in report.Items)
+            TryLog($"Dependency {(item.Ready ? "ready" : "missing")}: {item.Name} — {item.Detail}" +
+                (item.Executable is null ? "" : $" ({item.Executable})"));
+        UpdateButtons(StatusText.Text);
+        return report;
+    }
+    private async Task CheckDependencies()
+    {
+        if (Locked) return;
+        SetBusy(true, "Checking build dependencies");
+        try
+        {
+            var report = await ScanDependencies();
+            StatusText.Text = report.Ready ? "Build dependencies detected" : "Missing build tools — see Build dependencies";
+        }
+        catch (Exception ex)
+        {
+            _dependencies = null;
+            DependenciesStatus.Text = "Dependency check failed — see Diagnostics";
+            TryLog("Dependency check failed: " + ex.Message);
+            StatusText.Text = "Dependency check failed — retry";
+        }
+        finally { SetBusy(false); }
+    }
+    private async void CheckDependencies_Click(object sender, RoutedEventArgs e) => await CheckDependencies();
+    private async Task<DependencyReport> RequireDependencies()
+    {
+        StatusText.Text = "Checking build dependencies";
+        var report = await ScanDependencies();
+        if (!report.Ready) throw new IOException("Missing or outdated build tools: " + report.Missing +
+            ". Use Build dependencies to install them and then recheck. Your game files do not need to be extracted again.");
+        return report;
+    }
+    private void VsSetup_Click(object sender, RoutedEventArgs e)
+    {
+        if (Locked) return;
+        if (MessageBox.Show("In Visual Studio Installer, install or modify Visual Studio 2022 Build Tools and choose Desktop development with C++ (including Windows SDK and CMake tools). Then return here and check dependencies. Open setup?", "Visual Studio C++ tools", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes) return;
+        OpenExternal(_dependencies?.VisualStudioInstaller ?? "https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022");
+    }
+    private async void InstallDependencies_Click(object sender, RoutedEventArgs e)
+    {
+        if (Locked) return;
+        SetBusy(true, "Checking missing dependencies");
+        try
+        {
+            var report = await ScanDependencies();
+            if (report.WingetPath is null || report.Installable.Count == 0)
+            {
+                StatusText.Text = report.Ready ? "Build dependencies detected" : "Manual setup required — see Build dependencies";
+                return;
+            }
+            var packages = report.Installable;
+            string description = string.Join(Environment.NewLine, packages.Select(i => i.Name + " (" + i.PackageId + ")"));
+            if (MessageBox.Show("Install these packages from the WinGet community source?\n\n" + description +
+                "\n\nInstallers open interactively; review their prompts, licenses and any administrator requests. This can require several GB. No game files will be changed. Visual Studio C++ setup is handled separately.",
+                "Install missing dependencies", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            { StatusText.Text = "Dependency installation canceled"; return; }
+            foreach (var package in packages)
+            {
+                StatusText.Text = "Installing " + package.Name + " — follow installer prompts";
+                TryLog("Starting interactive WinGet installer: " + package.PackageId);
+                var start = new ProcessStartInfo(report.WingetPath)
+                {
+                    UseShellExecute = false, CreateNoWindow = false,
+                    WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+                };
+                foreach (string arg in DependencyChecker.InstallArguments(package.PackageId!)) start.ArgumentList.Add(arg);
+                using var process = Process.Start(start) ?? throw new IOException("Could not start WinGet.");
+                await process.WaitForExitAsync();
+                TryLog($"WinGet {package.PackageId} exited with code {process.ExitCode}.");
+                if (process.ExitCode != 0)
+                {
+                    TryLog("Installer did not report success; stopping remaining installations. Recheck and try again if needed.");
+                    break;
+                }
+            }
+            // Registry PATH is re-read, plus standard locations, without restarting or changing the global environment.
+            var recheck = await ScanDependencies();
+            StatusText.Text = recheck.Ready ? "Dependencies ready — use Build only for existing game files" :
+                "Some tools remain missing — see Build dependencies; restart launcher if required";
+        }
+        catch (Exception ex)
+        {
+            TryLog("Dependency installation error: " + ex.Message);
+            StatusText.Text = "Dependency installation did not complete — recheck tools";
+            MessageBox.Show(ex.Message, "Dependency installation", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally { SetBusy(false); }
+    }
     private static string BackupName(string path) => path + "-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8];
     private static bool Same(string a, string b) => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
     private static bool Within(string a, string b) => Same(a, b) || Path.GetFullPath(a).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
@@ -158,12 +264,13 @@ public partial class MainWindow : Window
         if (Locked || !ExtractButton.IsEnabled) return;
         if (!ConfirmBuild("Import your disc and run the selected native build kit? Existing assets and title update folders, if replaced, will be backed up.")) return;
         SetBusy(true, "Importing game");
-        _verified = false;
         string kit = _kitPath!, source = _source!, assets = Path.Combine(kit, "assets");
         string stage = Path.Combine(kit, ".import-" + Guid.NewGuid().ToString("N"));
         try
         {
+            var deps = await RequireDependencies();
             await ValidateSelectedTu();
+            _verified = false;
             if (!Same(source, assets))
             {
                 if (Within(source, assets) || Within(stage, source))
@@ -184,7 +291,7 @@ public partial class MainWindow : Window
                 SwapDirectory(stage, assets);
             }
             await InstallSelectedTu();
-            await BuildCore();
+            await BuildCore(deps);
         }
         catch (Exception ex) { ReportError("Installation failed", ex); }
         finally
@@ -270,11 +377,11 @@ public partial class MainWindow : Window
     {
         if (Locked || !BuildButton.IsEnabled || !ConfirmBuild("Build the verified game files with the selected kit?")) return;
         SetBusy(true, "Checking build prerequisites");
-        try { await InstallSelectedTu(); await BuildCore(); }
+        try { var deps = await RequireDependencies(); await InstallSelectedTu(); await BuildCore(deps); }
         catch (Exception ex) { ReportError("Build failed", ex); }
         finally { RefreshPaths(); LoadSettings(); SetBusy(false); }
     }
-    private async Task BuildCore()
+    private async Task BuildCore(DependencyReport deps)
     {
         _verified = false;
         if (File.Exists(BuildMarker)) File.Delete(BuildMarker);
@@ -285,6 +392,7 @@ public partial class MainWindow : Window
         var start = new ProcessStartInfo("cmd.exe") { WorkingDirectory = _kitPath! };
         start.ArgumentList.Add("/d"); start.ArgumentList.Add("/c"); start.ArgumentList.Add("build_from_dump.bat");
         start.Environment["AO2DC_NO_PAUSE"] = "1";
+        start.Environment["PATH"] = deps.BuildPath;
         int result = await RunProcessAsync(start);
         TryLog($"Build exited with code {result}.");
         if (result != 0 || !HasOutput()) throw new IOException("Build did not produce the complete native executable. See Diagnostics.");
