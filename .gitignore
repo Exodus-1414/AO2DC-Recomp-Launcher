@@ -1,0 +1,16 @@
+# Build outputs and local user data
+**/bin/
+**/obj/
+publish/
+Releases/
+.vs/
+*.user
+*.suo
+*.iso
+*.xex
+assets/
+title_update/
+dlc/
+buildkit/
+*.log
+**/tools/

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AO2DCLauncher</RootNamespace>
+    <Version>0.3.1</Version>
+    <StartupObject>AO2DCLauncher.App</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ApplicationDefinition Remove="App.xaml"/>
+    <Page Include="App.xaml"/>
+    <PackageReference Include="Velopack" Version="1.2.161"/>
+  </ItemGroup>
+</Project>
