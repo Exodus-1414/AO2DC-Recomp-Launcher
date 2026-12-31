@@ -112,9 +112,11 @@
         <TextBlock Text="Build dependencies" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
         <TextBlock x:Name="DependenciesStatus" Text="Checking compiler tools…" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0"/>
         <TextBlock x:Name="DependenciesDetails" Style="{StaticResource Sub}" Text="LLVM, Git, CMake, Ninja and Visual Studio C++ x64."/>
+        <TextBlock x:Name="GitCheckStatus" Style="{StaticResource Sub}" Text="GitHub access not tested. FidelityFX is optional."/>
         <WrapPanel HorizontalAlignment="Right">
          <Button x:Name="VsSetupButton" Content="Visual Studio setup" Click="VsSetup_Click" IsEnabled="False"/>
          <Button x:Name="CheckDependenciesButton" Content="Check dependencies" Click="CheckDependencies_Click"/>
+         <Button x:Name="GitCheckButton" Content="Test GitHub access" Click="GitCheck_Click" IsEnabled="False"/>
          <Button x:Name="InstallDependenciesButton" Style="{StaticResource Primary}" Content="Install missing dependencies" Click="InstallDependencies_Click" IsEnabled="False"/>
         </WrapPanel>
        </StackPanel>
@@ -136,6 +138,16 @@
    <TabItem Header="Settings">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
      <StackPanel x:Name="SettingsPanel" Margin="24,20">
+      <TextBlock Text="Build settings" FontSize="23" FontWeight="Bold"/>
+      <TextBlock Text="FidelityFX (FSR) build support" Style="{StaticResource Label}"/>
+      <ComboBox x:Name="FsrBuildModeBox">
+       <ComboBoxItem Content="Automatic (recommended)" Tag="Auto"/>
+       <ComboBoxItem Content="Enabled — require FSR" Tag="Enabled"/>
+       <ComboBoxItem Content="Disabled — no FSR" Tag="Disabled"/>
+      </ComboBox>
+      <TextBlock Style="{StaticResource Sub}" Text="Automatic checks the optional public dependency and builds without FSR if it is unavailable. The launcher saves this preference immediately. Changes apply on your next Build only or Install &amp; build."/>
+      <TextBlock x:Name="FsrBuildStatus" Style="{StaticResource Sub}" Text="No successful launcher build recorded."/>
+      <Separator Margin="0,6,0,18" Background="#554438"/>
       <TextBlock Text="Game settings" FontSize="23" FontWeight="Bold"/>
       <TextBlock x:Name="SettingsInfo" Style="{StaticResource Sub}" Text="Select your build kit to load its hardware settings."/>
       <StackPanel x:Name="SettingsFields">
@@ -144,7 +156,7 @@
        <TextBlock Text="Window size" Style="{StaticResource Label}"/>
        <ComboBox x:Name="WindowSizeBox"><ComboBoxItem Content="1280 × 720" Tag="1280,720"/><ComboBoxItem Content="1600 × 900" Tag="1600,900"/><ComboBoxItem Content="1920 × 1080" Tag="1920,1080"/><ComboBoxItem Content="2560 × 1440" Tag="2560,1440"/></ComboBox>
        <TextBlock Text="Output scaling" Style="{StaticResource Label}"/>
-       <ComboBox x:Name="ScalingBox"><ComboBoxItem Content="Bilinear (default)" Tag="bilinear"/><ComboBoxItem Content="AMD FSR 1 (requires FSR build)" Tag="fsr"/></ComboBox>
+       <ComboBox x:Name="ScalingBox"><ComboBoxItem Content="Bilinear (default)" Tag="bilinear"/><ComboBoxItem x:Name="FsrScalingItem" Content="AMD FSR 1 (requires FSR build)" Tag="fsr"/></ComboBox>
        <TextBlock Text="Renderer" Style="{StaticResource Label}"/>
        <ComboBox x:Name="RendererBox"><ComboBoxItem Content="Direct3D 12 (default)" Tag="d3d12"/><ComboBoxItem Content="Vulkan (experimental)" Tag="vulkan"/></ComboBox>
        <TextBlock Text="Internal resolution" Style="{StaticResource Label}"/>
@@ -170,6 +182,7 @@
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <DockPanel Margin="0,0,0,12">
       <Button DockPanel.Dock="Right" Click="OpenLogs_Click" Content="Open launcher logs"/>
+      <Button DockPanel.Dock="Right" Click="CopyLog_Click" Content="Copy recent log"/>
       <Button DockPanel.Dock="Right" Click="OpenKit_Click" Content="Open game folder"/>
       <TextBlock Text="Activity log" FontSize="23" FontWeight="Bold" VerticalAlignment="Center"/>
      </DockPanel>
@@ -189,3 +202,4 @@
   </Border>
  </Grid>
 </Window>
+

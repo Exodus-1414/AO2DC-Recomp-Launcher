@@ -28,10 +28,12 @@ public partial class MainWindow : Window
     private bool _busy, _verified, _checkingUpdates, _startupChecked, _restartingForUpdate;
     private bool _gameRunning;
     private DependencyReport? _dependencies;
+    private FsrPreference _fsrPreference;
     private CancellationTokenSource? _kitDownloadCts;
-    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.2";
+    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.3";
     private readonly string _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AO2DCLauncher", "launcher.log");
     private string PathsFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "install-paths.json");
+    private string BuildPreferenceFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "build-fsr-preference.txt");
     private string SettingsFile => Path.Combine(_kitPath!, "settings", "hardware.toml");
     private string BuildFolder => Path.Combine(_kitPath!, "out", "build", "win-amd64-release");
     private string GameExe => Path.Combine(BuildFolder, "ArmyOfTwoTDC X360 Recomp.exe");
@@ -65,7 +67,60 @@ public partial class MainWindow : Window
             }
         }
         catch (Exception ex) { TryLog($"Could not restore paths: {ex.Message}"); }
+        LoadBuildPreference();
         RefreshPaths(); LoadSettings(); UpdateButtons();
+    }
+
+    private void LoadBuildPreference()
+    {
+        try
+        {
+            _fsrPreference = BuildRecovery.ParsePreference(File.Exists(BuildPreferenceFile) ? File.ReadAllText(BuildPreferenceFile) : null);
+        }
+        catch (Exception ex) { TryLog("Could not load build preference: " + ex.Message); _fsrPreference = FsrPreference.Auto; }
+        SelectTag(FsrBuildModeBox, _fsrPreference.ToString());
+        FsrBuildModeBox.SelectionChanged += FsrBuildMode_Changed;
+    }
+
+    private void FsrBuildMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (Locked) return;
+        FsrPreference choice = BuildRecovery.ParsePreference(SelectedTag(FsrBuildModeBox));
+        if (choice == _fsrPreference) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(BuildPreferenceFile)!);
+            string temp = BuildPreferenceFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllText(temp, choice.ToString());
+            File.Move(temp, BuildPreferenceFile, overwrite: true);
+            _fsrPreference = choice;
+            TryLog("FSR build preference saved: " + choice);
+        }
+        catch (Exception ex)
+        {
+            FsrBuildModeBox.SelectionChanged -= FsrBuildMode_Changed;
+            SelectTag(FsrBuildModeBox, _fsrPreference.ToString());
+            FsrBuildModeBox.SelectionChanged += FsrBuildMode_Changed;
+            ReportError("Build preference not saved", ex);
+        }
+    }
+
+    private bool? LastFsrBuild()
+    {
+        try { return HasKit() && HasOutput() && File.Exists(BuildMarker) ? BuildRecovery.MarkerFsr(File.ReadAllText(BuildMarker)) : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private void RefreshFsrBuildStatus()
+    {
+        bool? last = LastFsrBuild();
+        FsrBuildStatus.Text = last switch
+        {
+            true => "Last successful build: includes FSR.",
+            false => "Last successful build: no FSR. Use Bilinear output scaling.",
+            null => "FSR support not recorded for this build. Build again to verify."
+        };
+        FsrScalingItem.IsEnabled = last != false;
     }
 
     private void RefreshPaths()
@@ -174,6 +229,15 @@ public partial class MainWindow : Window
         _kitDownloadCts.Cancel();
     }
     private void OpenLogs_Click(object sender, RoutedEventArgs e) => OpenExternal(Path.GetDirectoryName(_logPath)!);
+    private void CopyLog_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Windows.Clipboard.SetText(LogBox.Text);
+            MessageBox.Show("Recent diagnostics copied. Review and redact personal paths or sensitive details before sharing.", "Diagnostics");
+        }
+        catch (Exception ex) { ReportError("Could not copy diagnostics", ex); }
+    }
     private void OpenKit_Click(object sender, RoutedEventArgs e)
     {
         if (HasKit()) OpenExternal(_kitPath!);
@@ -190,6 +254,7 @@ public partial class MainWindow : Window
         BuildButton.IsEnabled = !Locked && toolsReady && HasKit() && HasTuSelection() && Directory.Exists(Path.Combine(_kitPath!, "assets"));
         VerifyButton.IsEnabled = !Locked && HasKit();
         CheckDependenciesButton.IsEnabled = !Locked;
+        GitCheckButton.IsEnabled = !Locked && GitExe(_dependencies) is not null;
         InstallDependenciesButton.IsEnabled = !Locked && _dependencies?.WingetPath is not null && _dependencies.Installable.Count > 0;
         VsSetupButton.IsEnabled = !Locked && _dependencies?.Items.Any(i => i.PackageId is null && !i.Ready) == true;
         PlayButton.IsEnabled = !Locked && ReadyToPlay();
@@ -254,10 +319,38 @@ public partial class MainWindow : Window
         finally { SetBusy(false); }
     }
     private async void CheckDependencies_Click(object sender, RoutedEventArgs e) => await CheckDependencies();
+    private static string? GitExe(DependencyReport? report) =>
+        report?.Items.FirstOrDefault(i => i.PackageId == "Git.Git" && i.Ready)?.Executable;
+
+    private void ShowGitResult(GitProbeResult result)
+    {
+        string label = result.Remote == GitRemote.ReXGlue ? "ReXGlue SDK" : "FidelityFX (optional)";
+        TryLog($"GitHub access: {label} — {result.Description}. No credentials requested by the probe.");
+    }
+
+    private async void GitCheck_Click(object sender, RoutedEventArgs e)
+    {
+        if (Locked || _dependencies is not { } report || GitExe(report) is not string git) return;
+        SetBusy(true, "Testing public GitHub repositories");
+        GitCheckStatus.Text = "Checking GitHub with the detected Git executable…";
+        try
+        {
+            var results = await Task.WhenAll(
+                BuildRecovery.ProbeAsync(git, report.BuildPath, GitRemote.ReXGlue),
+                BuildRecovery.ProbeAsync(git, report.BuildPath, GitRemote.FidelityFx));
+            foreach (var result in results) ShowGitResult(result);
+            GitCheckStatus.Text = $"ReXGlue SDK: {results[0].Description}. FidelityFX (optional): {results[1].Description}.";
+            StatusText.Text = results[0].Reachable ? (results[1].Reachable ? "GitHub repositories reachable" :
+                "Git works — optional FSR unavailable; Automatic can build without it") :
+                "GitHub SDK access not confirmed — the supplied kit may already contain the SDK";
+        }
+        catch (Exception ex) { ReportError("GitHub check failed", ex); }
+        finally { SetBusy(false); }
+    }
     private async Task<DependencyReport> RequireDependencies()
     {
-        if (_kitPath is not null && Path.GetFullPath(_kitPath).Length > BuildKitDownloader.MaxProjectPath && Environment.GetEnvironmentVariable("AO2DC_FSR") != "0")
-            throw new IOException("Build kit path exceeds the upstream 96-character FSR limit. Select a shorter path before importing or building.");
+        if (_fsrPreference == FsrPreference.Enabled && _kitPath is not null)
+            _ = BuildRecovery.Decide(_fsrPreference, Path.GetFullPath(_kitPath).Length, null, null);
         StatusText.Text = "Checking build dependencies";
         var report = await ScanDependencies();
         if (!report.Ready) throw new IOException("Missing or outdated build tools: " + report.Missing +
@@ -442,7 +535,8 @@ public partial class MainWindow : Window
         catch (Exception ex) { _verified = false; ReportError("Verification failed", ex); }
         finally { SetBusy(false); }
     }
-    private static bool ConfirmBuild(string message) => MessageBox.Show(message + "\n\nOnly run a trusted build kit. Its C++ compiler dependencies are required and the first build may take 30–90 minutes.",
+    private bool ConfirmBuild(string message) => MessageBox.Show(message + "\n\nOnly run a trusted build kit. Its C++ compiler dependencies are required and the first build may take 30–90 minutes." +
+        (_fsrPreference == FsrPreference.Auto ? "\n\nAutomatic FSR mode will skip the optional SDK when unavailable and may retry a failed FSR download once without FSR." : ""),
         "Local recompilation", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
     private async void Build_Click(object sender, RoutedEventArgs e)
     {
@@ -459,17 +553,53 @@ public partial class MainWindow : Window
         StatusText.Text = "Verifying game and title update";
         _verified = await VerifyAll();
         if (!_verified) throw new IOException("Game or title update verification failed.");
-        StatusText.Text = "Compiling locally — see Diagnostics";
+        int pathLength = Path.GetFullPath(_kitPath!).Length;
+        string? legacyFlag = Environment.GetEnvironmentVariable("AO2DC_FSR");
+        GitProbeResult? probe = null;
+        if (BuildRecovery.NeedsFsrProbe(_fsrPreference, pathLength, legacyFlag))
+        {
+            StatusText.Text = "Checking optional FidelityFX SDK";
+            string git = GitExe(deps) ?? throw new IOException("Git is not available. Recheck build dependencies.");
+            probe = await BuildRecovery.ProbeAsync(git, deps.BuildPath, GitRemote.FidelityFx);
+            ShowGitResult(probe);
+            GitCheckStatus.Text = "FidelityFX (optional): " + probe.Description + ".";
+        }
+        var decision = BuildRecovery.Decide(_fsrPreference, pathLength, legacyFlag, probe);
+        TryLog($"FSR build: {(decision.Enabled ? "enabled" : "disabled")} — {decision.Reason}.");
+        // Both attempts use the same verified files and incremental build directory.
+        var attempt = await BuildRecovery.RunWithFallbackAsync(_fsrPreference, decision.Enabled,
+            enabled => RunNativeBuild(deps, enabled),
+            () => TryLog("Optional FidelityFX download failed. Retrying once without FSR; no ISO re-import or asset changes."));
+        bool fsrEnabled = attempt.FsrEnabled;
+        if (attempt.ExitCode != 0 || !HasOutput())
+        {
+            string stage = attempt.Log.Stage ?? "Native build";
+            string hint = fsrEnabled && attempt.Log.FidelityFxDownloadFailed
+                ? "FidelityFX could not be downloaded. Set FidelityFX build support to Automatic or Disabled in Settings and use Build only."
+                : "Review the first native error in Diagnostics, then use Build only. No ISO re-import is needed if the files remain verified.";
+            throw new IOException($"{stage}: build exited with code {attempt.ExitCode} or did not produce all required output files. {hint}");
+        }
+        File.WriteAllText(BuildMarker, BuildRecovery.Marker(TuHash, fsrEnabled));
+        TryLog($"Native build completed with FSR {(fsrEnabled ? "enabled" : "disabled")}.");
+        StatusText.Text = fsrEnabled ? "Build complete — ready to play" : "Build complete (no FSR) — ready to play";
+    }
+
+    private async Task<NativeBuildResult> RunNativeBuild(DependencyReport deps, bool fsrEnabled)
+    {
+        StatusText.Text = "Compiling locally — " + (fsrEnabled ? "FSR enabled" : "FSR disabled");
         var start = new ProcessStartInfo("cmd.exe") { WorkingDirectory = _kitPath! };
         start.ArgumentList.Add("/d"); start.ArgumentList.Add("/c"); start.ArgumentList.Add("build_from_dump.bat");
-        start.Environment["AO2DC_NO_PAUSE"] = "1";
-        start.Environment["PATH"] = deps.BuildPath;
-        int result = await RunProcessAsync(start);
-        TryLog($"Build exited with code {result}.");
-        if (result != 0 || !HasOutput()) throw new IOException("Build did not produce the complete native executable. See Diagnostics.");
-        File.WriteAllText(BuildMarker, TuHash);
-        StatusText.Text = "Build complete — ready to play";
+        BuildRecovery.ApplyBuildEnvironment(start, deps.BuildPath, fsrEnabled);
+        var log = new BuildAttemptLog();
+        int result = await RunProcessAsync(start, line =>
+        {
+            string? stage = log.Observe(line);
+            if (stage is not null) StatusText.Text = stage;
+        });
+        TryLog($"Build exited with code {result} (FSR {(fsrEnabled ? "enabled" : "disabled")}).");
+        return new(result, log, fsrEnabled);
     }
+
     private async void Play_Click(object sender, RoutedEventArgs e)
     {
         if (Locked || !ReadyToPlay()) return;
@@ -478,6 +608,7 @@ public partial class MainWindow : Window
         {
             _verified = await VerifyAll();
             if (!_verified || !ReadyToPlay()) throw new IOException("Game files or build are not verified.");
+            if (!ConfirmCompatibleScaling()) return;
             using var process = Process.Start(new ProcessStartInfo(GameExe) { WorkingDirectory = BuildFolder, UseShellExecute = false }) ?? throw new IOException("Could not start game.");
             _gameRunning = true;
             SetBusy(false, "Game running");
@@ -545,6 +676,7 @@ public partial class MainWindow : Window
     private static string? SelectedTag(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Tag as string;
     private void LoadSettings()
     {
+        RefreshFsrBuildStatus();
         try
         {
             if (!HasKit() || !File.Exists(SettingsFile))
@@ -567,6 +699,8 @@ public partial class MainWindow : Window
             SelectTag(ResolutionBox, ReadSetting(text, "resolution_scale") ?? "1");
             SelectTag(FrameRateBox, ReadSetting(text, "ao2dc_frame_rate") ?? "0");
             SettingsInfo.Text = "Edit the selected kit's hardware settings. Changes take effect on next launch; unlisted values are preserved.";
+            if (LastFsrBuild() == false && scaling == "fsr")
+                SettingsInfo.Text += " This build has no FSR; select Bilinear or confirm the switch when launching.";
             SettingsFields.IsEnabled = true;
         }
         catch (Exception ex) { SettingsInfo.Text = "Could not read settings: " + ex.Message; SettingsFields.IsEnabled = false; TryLog(SettingsInfo.Text); }
@@ -596,7 +730,11 @@ public partial class MainWindow : Window
                 updated = WriteSetting(updated, "window_height", dimensions[1]);
             }
             if (ScalingBox.IsEnabled && SelectedTag(ScalingBox) is string scaling)
+            {
+                if (scaling == "fsr" && LastFsrBuild() == false && ReadSetting(original, "present_effect") != "fsr")
+                    throw new IOException("This build does not include FSR. Enable FSR build support and rebuild before selecting it.");
                 updated = WriteSetting(updated, "present_effect", "\"" + scaling + "\"");
+            }
             if (SelectedTag(RendererBox) is string renderer)
                 updated = WriteOptional(updated, "gpu_backend", "\"" + renderer + "\"", "\"d3d12\"");
             if (SelectedTag(ResolutionBox) is string scale)
@@ -609,15 +747,33 @@ public partial class MainWindow : Window
             }
             if (updated != original)
             {
-                string tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                File.WriteAllText(tmp, updated);
-                File.Replace(tmp, file, BackupName(file));
-                TryLog("Hardware settings saved; original backed up.");
+                ReplaceHardwareSettings(file, updated);
             }
             SettingsInfo.Text = "Settings saved. Restart the game to apply changes.";
         }
         catch (Exception ex) { ReportError("Settings not saved", ex); }
     }
+    private void ReplaceHardwareSettings(string file, string updated)
+    {
+        string tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllText(tmp, updated);
+        File.Replace(tmp, file, BackupName(file));
+        TryLog("Hardware settings saved; original backed up.");
+    }
+
+    private bool ConfirmCompatibleScaling()
+    {
+        if (LastFsrBuild() != false || !File.Exists(SettingsFile)) return true;
+        string original = File.ReadAllText(SettingsFile);
+        if (ReadSetting(original, "present_effect") != "fsr") return true;
+        if (MessageBox.Show("The last build does not include FSR, but your game settings request it. Switch to Bilinear output scaling and play? The original settings file will be backed up.",
+            "Output scaling", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
+        if (Regex.IsMatch(original, @"(?m)^\s*\[")) throw new IOException("Use the full settings file to change present_effect to bilinear before playing.");
+        ReplaceHardwareSettings(SettingsFile, WriteSetting(original, "present_effect", "\"bilinear\""));
+        LoadSettings();
+        return true;
+    }
+
     private static string? GetUpdateRepository()
     {
         // Written by the release workflow from the repository that published this app.
@@ -748,7 +904,7 @@ public partial class MainWindow : Window
         return Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant();
     });
 
-    private async Task<int> RunProcessAsync(ProcessStartInfo start)
+    private async Task<int> RunProcessAsync(ProcessStartInfo start, Action<string>? onLine = null)
     {
         start.UseShellExecute = false;
         start.CreateNoWindow = true;
@@ -760,7 +916,10 @@ public partial class MainWindow : Window
         async Task Pump(StreamReader reader, string prefix)
         {
             while (await reader.ReadLineAsync() is string line)
+            {
                 TryLog(prefix + line);
+                onLine?.Invoke(line);
+            }
         }
         var stdout = Pump(process.StandardOutput, "");
         var stderr = Pump(process.StandardError, "[stderr] ");
@@ -791,3 +950,4 @@ public partial class MainWindow : Window
         catch (UnauthorizedAccessException) { }
     }
 }
+

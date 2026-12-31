@@ -1,8 +1,8 @@
 # AO2DC launcher development roadmap
 
-## Current baseline — v0.4.1
+## Current baseline — v0.4.2
 
-The v0.4.1 GitHub release was published with a Windows installer and Velopack update packages. Its validation workflow passed the synthetic importer and dependency-policy tests and Windows launcher build. The interactive dependency installer remains untested on the owner’s PC. The owner confirmed real-disc extraction and matching XEX/TU1 hashes via the launcher log. Native build stopped at tool discovery: Clang and Git were not found. Gameplay is not confirmed.
+v0.4.2 was published with a Windows installer and Velopack update packages. Its validation workflow passed the three offline suites and Windows launcher build; a separate live smoke test verified the upstream build-kit archive. The owner’s v0.4.2 diagnostics confirmed all five tools, matching XEX/TU1 hashes, and the included ReXGlue SDK. CMake configuration stopped when the optional FidelityFX SDK remote returned Repository not found. Native compilation and gameplay are not confirmed.
 
 ### Implemented (launcher level)
 
@@ -20,7 +20,7 @@ The v0.4.1 GitHub release was published with a Windows installer and Velopack up
 
 - [x] Test importer using the owner's US Media ID 60F8EF51 disc; launcher log confirms layout and all three upstream XEX hashes.
 - [x] Confirm Title Update 1 import and required SHA-256 verification.
-- [ ] Complete native build using the official kit and required toolchain (blocked on missing Clang and Git in the reported log).
+- [ ] Complete native build using the official kit and required toolchain (latest owner log: optional FidelityFX SDK clone fails at step 5/7).
 - [ ] Confirm first launch and gameplay, settings persistence, update behavior and diagnostic logs on Windows.
 - [ ] Review malformed disc handling, low disk space, reparse-point handling, recovery after failed builds, and external settings changes. Add synthetic regressions where possible.
 - [ ] Document reproducible issues with sanitized logs, then fix and retest individually.
@@ -28,14 +28,15 @@ The v0.4.1 GitHub release was published with a Windows installer and Velopack up
 ### Milestone 2 — Reduce initial setup
 
 - [ ] Validate the v0.4.1 interactive WinGet installer on the owner’s Windows PC (PR build and policy tests passed). The implementation checks detected tools and refreshes the build child PATH without changing global settings.
-- [x] Windows CI live smoke test passed for proposed v0.4.2: the actual pinned upstream 1.7 archive was downloaded, SHA-256 checked, safely unpacked, and build-kit root/SDK files verified. All offline regressions and launcher compilation passed.
+- [x] Windows CI live smoke test passed for v0.4.2: the actual pinned upstream 1.7 archive was downloaded, SHA-256 checked, safely unpacked, and build-kit root/SDK files verified. All offline regressions and launcher compilation passed.
 - [ ] Validate the downloader UI, cancellation and installation flow on the owner's PC; actual game build still pending.
 - [ ] Smoke-test the opt-in individual WinGet tool installer and separate Visual Studio C++ setup; no silent privileged installation.
 - [ ] Provide an approachable first-run wizard with a repair/retry path and preserve existing installations and backups.
 
 ### Milestone 3 — Polish and stability
 
-- [ ] Improve progress and troubleshooting guidance based on real native build logs.
+- [ ] Test proposed v0.4.3 on Windows: persisted FSR build mode, public GitHub access check with a 12-second timeout, one specific optional-clone-failure retry, stage/status diagnostics, and Bilinear fallback prompt. Run Build only on the existing verified game files; no re-import needed.
+- [ ] Confirm the native build can complete with FSR disabled and that Play launches on the owner’s PC.
 - [ ] Validate supported rendering settings and configurations on available hardware.
 - [ ] Add focused regression coverage and document a Windows release smoke test.
 - [ ] Consider new game-media support only if upstream supports and documents it; never bypass verification.
@@ -47,3 +48,4 @@ Read AGENTS.md and CLAUDE.md. Review the existing launcher before implementing n
 ## Release discipline
 
 The repository owner reviews changes, tests them and manually dispatches the existing release workflow on main with an unused version. Do not release a new version merely for documentation changes. Synthetic tests do not replace a local Windows smoke test or user-owned-disc test.
+
