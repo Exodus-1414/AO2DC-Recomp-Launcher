@@ -95,3 +95,23 @@ try
     Console.WriteLine("Build-kit downloader offline policy/extraction tests passed. No external kit or game files were downloaded.");
 }
 finally { Directory.Delete(root, true); }
+
+// Explicit integration mode: download and unpack the pinned official source kit only.
+// It never executes the kit and never uses a real game disc or title update.
+if (args.Contains("--live", StringComparer.Ordinal))
+{
+    string parent = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? Path.GetTempPath(),
+        "kit-" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(parent);
+    try
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(7));
+        string kit = await BuildKitDownloader.InstallAsync(parent, null, timeout.Token, Console.WriteLine);
+        Require(File.Exists(Path.Combine(kit, "build_from_dump.bat")), "live build script");
+        Require(File.Exists(Path.Combine(kit, "ao2dc_manifest.toml")), "live manifest");
+        Require(File.Exists(Path.Combine(kit, "thirdparty", "rexglue-sdk", "CMakeLists.txt")), "live SDK");
+        Require(!File.Exists(Path.Combine(kit, "assets", "default.xex")), "no bundled game executable");
+        Console.WriteLine("Live pinned upstream kit download and unpack passed; no kit scripts were executed.");
+    }
+    finally { Directory.Delete(parent, true); }
+}

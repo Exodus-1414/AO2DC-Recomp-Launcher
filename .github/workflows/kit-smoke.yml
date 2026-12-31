@@ -1,0 +1,31 @@
+name: Verify upstream kit download
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'AO2DCLauncher/BuildKitDownloader.cs'
+      - 'tests/BuildKitDownloader.Tests/**'
+      - '.github/workflows/kit-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Verify and unpack official upstream archive (no game code)
+        run: dotnet run --project tests/BuildKitDownloader.Tests/BuildKitDownloader.Tests.csproj -c Release -- --live
