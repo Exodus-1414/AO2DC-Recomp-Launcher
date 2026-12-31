@@ -28,7 +28,8 @@ The v0.4.1 GitHub release was published with a Windows installer and Velopack up
 ### Milestone 2 — Reduce initial setup
 
 - [ ] Validate the v0.4.1 interactive WinGet installer on the owner’s Windows PC (PR build and policy tests passed). The implementation checks detected tools and refreshes the build child PATH without changing global settings.
-- [ ] Smoke-test proposed v0.4.2 build-kit downloader: fixed upstream 1.7 GitHub asset, verified size/SHA-256, bounded ZIP extraction, distinct install directory, cancellation and manual fallback. Offline tests exercise the archive policy; no real upstream download or game build has been confirmed.
+- [x] Windows CI live smoke test passed for proposed v0.4.2: the actual pinned upstream 1.7 archive was downloaded, SHA-256 checked, safely unpacked, and build-kit root/SDK files verified. All offline regressions and launcher compilation passed.
+- [ ] Validate the downloader UI, cancellation and installation flow on the owner's PC; actual game build still pending.
 - [ ] Smoke-test the opt-in individual WinGet tool installer and separate Visual Studio C++ setup; no silent privileged installation.
 - [ ] Provide an approachable first-run wizard with a repair/retry path and preserve existing installations and backups.
 
