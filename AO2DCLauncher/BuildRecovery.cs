@@ -167,9 +167,13 @@ internal sealed class BuildAttemptLog
 {
     internal string? Stage { get; private set; }
     internal bool FidelityFxDownloadFailed { get; private set; }
+    internal bool PythonInterpreterMissing { get; private set; }
     internal string? Observe(string line)
     {
         if (BuildRecovery.FidelityFxCloneFailure(line)) FidelityFxDownloadFailed = true;
+        if (BuildRecovery.Has(line, "Could NOT find PythonInterp", "Could NOT find Python3")
+            && BuildRecovery.Has(line, "PYTHON_EXECUTABLE", "Python3_EXECUTABLE", "Interpreter"))
+            PythonInterpreterMissing = true;
         var match = Regex.Match(line, @"^\s*\[([1-7])/7\]\s*(.+)$");
         if (!match.Success) return null;
         // Ninja can also print [n/7]; recognize only the documented kit stage headers.
@@ -184,3 +188,4 @@ internal sealed class BuildAttemptLog
         return Stage;
     }
 }
+

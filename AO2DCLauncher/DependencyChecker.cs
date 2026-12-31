@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace AO2DCLauncher;
 
@@ -14,9 +15,11 @@ internal sealed record DependencyReport(IReadOnlyList<DependencyResult> Items, s
 
 internal static class DependencyChecker
 {
+    internal const string PythonPackageId = "Python.Python.3.13";
+
     // Only these known WinGet package IDs can be installed through the launcher.
     private static readonly HashSet<string> PackageIds = new(StringComparer.Ordinal)
-        { "LLVM.LLVM", "Git.Git", "Kitware.CMake", "Ninja-build.Ninja" };
+        { "LLVM.LLVM", "Git.Git", "Kitware.CMake", "Ninja-build.Ninja", PythonPackageId };
 
     internal static string[] InstallArguments(string package)
     {
@@ -31,6 +34,10 @@ internal static class DependencyChecker
         return match.Success && int.TryParse(match.Groups[1].Value, out int major) &&
             int.TryParse(match.Groups[2].Value, out int minor) && (major > 3 || (major == 3 && minor >= 25));
     }
+
+    // Pinned kit's glslang CMake configuration requires Python 3; validate a real interpreter.
+    internal static bool SupportedPython(string output) =>
+        Regex.IsMatch(output.Trim(), @"\APython 3\.\d+(?:\.\d+)?(?:[a-zA-Z]+\d*)?\z", RegexOptions.CultureInvariant);
 
     internal static string[] AbsoluteDirectories(IEnumerable<string?> paths)
     {
@@ -59,6 +66,58 @@ internal static class DependencyChecker
 
     private static string? Under(string? root, params string[] parts) =>
         string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root) ? null : Path.Combine(new[] { root }.Concat(parts).ToArray());
+
+    // Standard python.org installers register PythonCore paths (PEP 514).
+    // Read only; installations lacking PATH entries are still found on the next scan.
+    private static string[] RegisteredPythonDirectories()
+    {
+        if (!OperatingSystem.IsWindows()) return Array.Empty<string>();
+        var paths = new List<string?>();
+        foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using var root = RegistryKey.OpenBaseKey(hive, view);
+                using var python = root.OpenSubKey(@"Software\Python\PythonCore");
+                if (python is null) continue;
+                foreach (string version in python.GetSubKeyNames())
+                {
+                    using var install = python.OpenSubKey(version + @"\InstallPath");
+                    if (install is null) continue;
+                    paths.Add(install.GetValue(null) as string);
+                    if (install.GetValue("ExecutablePath") is string exe && Path.IsPathFullyQualified(exe)
+                        && string.Equals(Path.GetFileName(exe), "python.exe", StringComparison.OrdinalIgnoreCase))
+                        paths.Add(Path.GetDirectoryName(exe));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException
+                or ArgumentException or PlatformNotSupportedException)
+            {
+                // Fall back to normal locations and PATH; a stale registry entry is not a usable interpreter.
+            }
+        }
+        return AbsoluteDirectories(paths);
+    }
+
+    internal static string[] PythonCandidateDirectories(string? local, string? programFiles, string? programFilesX86,
+        IEnumerable<string?> registered, IEnumerable<string?> path)
+    {
+        var known = new List<string?>();
+        // Conventional python.org installer paths, even before a shell refresh. Registry and PATH also cover custom versions.
+        foreach (int minor in new[] { 13, 14, 12, 11, 10, 9, 8, 15 })
+        {
+            string version = "Python3" + minor;
+            known.Add(Under(local, "Programs", "Python", version));
+            known.Add(Under(programFiles, version));
+            known.Add(Under(programFilesX86, version + "-32"));
+        }
+
+        string? aliasRoot = AbsoluteDirectories(new[] { Under(local, "Microsoft", "WindowsApps") }).FirstOrDefault();
+        return AbsoluteDirectories(known.Concat(registered).Concat(path)).Where(dir =>
+            aliasRoot is null || !string.Equals(dir, aliasRoot, StringComparison.OrdinalIgnoreCase)
+            && !dir.StartsWith(aliasRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
 
     private static async Task<string?> RunProbe(string executable, params string[] args)
     {
@@ -93,21 +152,32 @@ internal static class DependencyChecker
     }
 
     private static async Task<DependencyResult> ProbeTool(string name, string package, string executable,
-        IEnumerable<string?> preferred, string[] path, Func<string, bool>? validate = null)
+        IEnumerable<string?> preferred, string[] path, Func<string, bool>? validate = null,
+        string? requirement = null, string[]? probeArguments = null)
     {
         string? rejected = null;
         foreach (string dir in AbsoluteDirectories(preferred.Concat(path)))
         {
             string candidate = Path.Combine(dir, executable);
             if (!File.Exists(candidate)) continue;
-            string? output = await RunProbe(candidate, "--version").ConfigureAwait(false);
+            string? output = await RunProbe(candidate, probeArguments ?? new[] { "--version" }).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(output)) { rejected = "Found but could not run " + candidate; continue; }
             string firstLine = output.Split('\n')[0].Trim();
-            if (validate is not null && !validate(output)) { rejected = firstLine + " — requires CMake 3.25+"; continue; }
+            if (validate is not null && !validate(output)) { rejected = firstLine + " — " + (requirement ?? "unsupported version"); continue; }
             return new(name, package, candidate, true, firstLine);
         }
         return new(name, package, null, false, rejected ?? "Not detected");
     }
+
+    internal static Task<DependencyResult> ProbePythonAsync(IEnumerable<string?> candidates) =>
+        ProbeTool("Python 3", PythonPackageId, "python.exe", candidates,
+            Array.Empty<string>(), SupportedPython, "requires Python 3",
+            // -I/-S avoid PYTHONPATH and user site startup scripts; this checks that Python can really execute code.
+            new[] { "-I", "-S", "-c", "import sys; print('Python ' + '.'.join(map(str, sys.version_info[:3])))" });
+
+    internal static string BuildPathFor(IEnumerable<DependencyResult> tools, IEnumerable<string?> existingPath) =>
+        string.Join(Path.PathSeparator, AbsoluteDirectories(tools.Where(r => r.Ready && r.Executable is not null)
+            .Select(r => Path.GetDirectoryName(r.Executable)).Concat(existingPath)));
 
     internal static async Task<DependencyReport> ScanAsync()
     {
@@ -135,16 +205,17 @@ internal static class DependencyChecker
         var probes = await Task.WhenAll(
             ProbeTool("LLVM / Clang", "LLVM.LLVM", "clang.exe", new[] { Under(pf, "LLVM", "bin"), Under(local, "Programs", "LLVM", "bin") }, path),
             ProbeTool("Git", "Git.Git", "git.exe", new[] { Under(pf, "Git", "cmd"), Under(local, "Programs", "Git", "cmd"), Under(pfx86, "Git", "cmd") }, path),
-            ProbeTool("CMake", "Kitware.CMake", "cmake.exe", new[] { Under(pf, "CMake", "bin"), Under(cmakeBase, "CMake", "bin") }, path, SupportedCMake),
-            ProbeTool("Ninja", "Ninja-build.Ninja", "ninja.exe", new[] { Under(cmakeBase, "Ninja"), Under(local, "Microsoft", "WinGet", "Links") }, path)
+            ProbeTool("CMake", "Kitware.CMake", "cmake.exe", new[] { Under(pf, "CMake", "bin"), Under(cmakeBase, "CMake", "bin") }, path, SupportedCMake, "requires CMake 3.25+"),
+            ProbeTool("Ninja", "Ninja-build.Ninja", "ninja.exe", new[] { Under(cmakeBase, "Ninja"), Under(local, "Microsoft", "WinGet", "Links") }, path),
+            ProbePythonAsync(PythonCandidateDirectories(local, pf, pfx86, RegisteredPythonDirectories(), path))
         ).ConfigureAwait(false);
         results.AddRange(probes);
         // Keep the verified tool directories first and preserve the existing environment. No registry or global PATH changes.
-        var toolDirs = probes.Where(r => r.Ready && r.Executable is not null).Select(r => Path.GetDirectoryName(r.Executable));
-        string buildPath = string.Join(Path.PathSeparator, AbsoluteDirectories(toolDirs.Concat(path)));
+        string buildPath = BuildPathFor(probes, path);
         // Use the standard Windows App Installer alias rather than arbitrary winget.exe in the game directory.
         string? winget = Under(local, "Microsoft", "WindowsApps", "winget.exe");
         if (!File.Exists(winget)) winget = null;
         return new(results, buildPath, winget, vsInstaller);
     }
 }
+
