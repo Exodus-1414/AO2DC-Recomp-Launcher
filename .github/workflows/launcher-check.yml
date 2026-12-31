@@ -25,8 +25,17 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Test disc importer
         run: dotnet run --project tests/DiscImporter.Tests/DiscImporter.Tests.csproj -c Release
-      - name: Test dependency preflight policy
-        run: dotnet run --project tests/DependencyChecker.Tests/DependencyChecker.Tests.csproj -c Release
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Test dependency preflight policy and real Python probe
+        shell: pwsh
+        run: |
+          $python = (& python -c "import sys; print(sys.executable)").Trim()
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $python -PathType Leaf)) {
+            throw 'Could not locate the CI Python interpreter.'
+          }
+          dotnet run --project tests/DependencyChecker.Tests/DependencyChecker.Tests.csproj -c Release -- --python-smoke "$python"
       - name: Test build-kit archive policy
         run: dotnet run --project tests/BuildKitDownloader.Tests/BuildKitDownloader.Tests.csproj -c Release
 
@@ -35,4 +44,5 @@ jobs:
 
       - name: Build Windows launcher
         run: dotnet build AO2DCLauncher/AO2DCLauncher.csproj -c Release
+
 

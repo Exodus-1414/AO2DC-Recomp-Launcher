@@ -30,7 +30,7 @@ public partial class MainWindow : Window
     private DependencyReport? _dependencies;
     private FsrPreference _fsrPreference;
     private CancellationTokenSource? _kitDownloadCts;
-    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.3";
+    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.4";
     private readonly string _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AO2DCLauncher", "launcher.log");
     private string PathsFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "install-paths.json");
     private string BuildPreferenceFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "build-fsr-preference.txt");
@@ -289,7 +289,7 @@ public partial class MainWindow : Window
         DependenciesStatus.Text = "Checking build tools…";
         var report = await Task.Run(DependencyChecker.ScanAsync);
         _dependencies = report;
-        DependenciesStatus.Text = report.Ready ? "All 5 build tools detected" : "Missing or outdated: " + report.Missing;
+        DependenciesStatus.Text = report.Ready ? $"All {report.Items.Count} build tools detected" : "Missing or outdated: " + report.Missing;
         DependenciesDetails.Text = string.Join(Environment.NewLine, report.Items.Select(i =>
             (i.Ready ? "Ready: " : "Action needed: ") + i.Name + " — " + i.Detail));
         if (report.WingetPath is null && report.Installable.Count > 0)
@@ -576,6 +576,8 @@ public partial class MainWindow : Window
             string stage = attempt.Log.Stage ?? "Native build";
             string hint = fsrEnabled && attempt.Log.FidelityFxDownloadFailed
                 ? "FidelityFX could not be downloaded. Set FidelityFX build support to Automatic or Disabled in Settings and use Build only."
+                : attempt.Log.PythonInterpreterMissing
+                ? "CMake could not find Python 3. Run Check dependencies, install Python if missing, and use Build only. If it is already detected, check Diagnostics for a stale CMake Python path."
                 : "Review the first native error in Diagnostics, then use Build only. No ISO re-import is needed if the files remain verified.";
             throw new IOException($"{stage}: build exited with code {attempt.ExitCode} or did not produce all required output files. {hint}");
         }
@@ -950,4 +952,5 @@ public partial class MainWindow : Window
         catch (UnauthorizedAccessException) { }
     }
 }
+
 

@@ -75,6 +75,17 @@ Require(!BuildRecovery.ShouldRetry(FsrPreference.Auto, true, 0, log), "successfu
 Require(BuildRecovery.FidelityFxCloneFailure("Failed to clone repository: 'https://github.com/rexglue/FidelityFX-SDK.git'"), "CMake clone error");
 Require(!BuildRecovery.FidelityFxCloneFailure("FidelityFX shader compile failed: error C0000409"), "do not retry shader compile failures");
 
+var pythonLog = new BuildAttemptLog();
+pythonLog.Observe("Could NOT find PkgConfig (missing: PKG_CONFIG_EXECUTABLE)");
+pythonLog.Observe("Could NOT find LibUSB (missing: LibUSB_LIBRARY LibUSB_INCLUDE_PATH)");
+Require(!pythonLog.PythonInterpreterMissing, "optional PkgConfig/LibUSB warnings are not Python errors");
+pythonLog.Observe("Could NOT find PythonInterp (missing: PYTHON_EXECUTABLE) (Required is at");
+Require(pythonLog.PythonInterpreterMissing, "exact reported glslang Python error");
+Require(!BuildRecovery.ShouldRetry(FsrPreference.Auto, true, 1, pythonLog), "missing Python must not trigger FSR retry");
+var modernPythonLog = new BuildAttemptLog();
+modernPythonLog.Observe("Could NOT find Python3 (missing: Python3_EXECUTABLE Interpreter)");
+Require(modernPythonLog.PythonInterpreterMissing, "modern CMake Python3 lookup error also recognized");
+
 var calls = new List<bool>();
 int retries = 0;
 Task<NativeBuildResult> Fail(bool enabled)
@@ -100,3 +111,4 @@ Require(BuildRecovery.MarkerFsr(BuildRecovery.Marker("example-hash", true)) == t
 Require(BuildRecovery.MarkerFsr(BuildRecovery.Marker("example-hash", false)) == false, "FSR disabled build marker");
 Require(BuildRecovery.MarkerFsr("example-hash") == null, "legacy marker still supported");
 Console.WriteLine($"Build recovery policy tests passed ({checkedCount} assertions). No game data, Git sign-in or native build used.");
+
