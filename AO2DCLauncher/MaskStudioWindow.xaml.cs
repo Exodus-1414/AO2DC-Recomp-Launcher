@@ -58,7 +58,7 @@ public partial class MaskStudioWindow : Window
         color=Colors.Transparent; return false;
     }
     private void Color_Changed(object sender,TextChangedEventArgs e)
-    { if(InkSwatch != null && TryInk(out var c))InkSwatch.Background = new SolidColorBrush(c); }
+    { if(InkSwatch != null && ColorBox != null && TryInk(out var c))InkSwatch.Background = new SolidColorBrush(c); }
     private void Swatch_Click(object sender,RoutedEventArgs e) { if(sender is Button { Tag: string value })ColorBox.Text=value; }
     private Point Position(MouseEventArgs e)
     { var p=e.GetPosition(Surface);return new Point(Math.Clamp(p.X,0,Size),Math.Clamp(p.Y,0,Size)); }

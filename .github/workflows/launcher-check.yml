@@ -48,6 +48,9 @@ jobs:
       - name: Test offline cheat simulation policy
         run: dotnet run --project tests/OfflineCheat.Tests/OfflineCheat.Tests.csproj -c Release
 
+      - name: Smoke-test native mask studio controls (STA)
+        run: dotnet run --project tests/MaskStudio.Tests/MaskStudio.Tests.csproj -c Release
+
       - name: Build Windows launcher
         run: dotnet build AO2DCLauncher/AO2DCLauncher.csproj -c Release
 

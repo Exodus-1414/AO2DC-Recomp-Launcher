@@ -10,9 +10,17 @@ public partial class MainWindow
     private void MaskStudio_Click(object sender,RoutedEventArgs e)
     {
         if(_maskStudio!=null){_maskStudio.Activate();return;}
-        _maskStudio=new MaskStudioWindow{Owner=this};
-        _maskStudio.Closed+=(_,_)=>_maskStudio=null;
-        _maskStudio.Show();
+        try
+        {
+            _maskStudio=new MaskStudioWindow{Owner=this};
+            _maskStudio.Closed+=(_,_)=>_maskStudio=null;
+            _maskStudio.Show();
+        }
+        catch(Exception ex)
+        {
+            _maskStudio=null;
+            MessageBox.Show(this,"Mask Studio could not open: "+ex.Message,"Mask Studio",MessageBoxButton.OK,MessageBoxImage.Error);
+        }
     }
     private void CheatLab_Click(object sender,RoutedEventArgs e)
     {

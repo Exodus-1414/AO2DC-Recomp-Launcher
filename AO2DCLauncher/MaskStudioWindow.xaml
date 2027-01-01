@@ -61,7 +61,7 @@
      <TextBlock Text="{Binding ElementName=RotationSlider, Path=Value, StringFormat='Rotation: {0:0}°'}"/>
      <Slider x:Name="RotationSlider" Minimum="-180" Maximum="180" Value="0"/>
      <TextBlock Style="{StaticResource Section}" Text="Artwork"/>
-     <WrapPanel><Button x:Name="UndoButton" Content="Undo" Click="Undo_Click"/><Button x:Name="RedoButton" Content="Redo" Click="Redo_Click"/><Button Content="Clear" Click="Clear_Click"/><Button Content="Fill" Click="Fill_Click"/></WrapPanel>
+     <WrapPanel><Button x:Name="UndoButton" Content="Undo" Click="Undo_Click"/><Button x:Name="RedoButton" Content="Redo" Click="Redo_Click"/><Button x:Name="ClearButton" Content="Clear" Click="Clear_Click"/><Button x:Name="FillButton" Content="Fill" Click="Fill_Click"/></WrapPanel>
      <Button Content="Import artwork image" Click="ImportArt_Click"/>
      <TextBlock Style="{StaticResource Section}" Text="Alignment guide"/>
      <CheckBox x:Name="GuideBox" Content="Show guide" IsChecked="True" Checked="Guide_Changed" Unchecked="Guide_Changed"/>
