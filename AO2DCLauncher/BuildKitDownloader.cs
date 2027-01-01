@@ -32,7 +32,7 @@ internal static class BuildKitDownloader
         {
             if (!AllowedDownloadUri(url)) throw new IOException("Unexpected build-kit download host.");
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.UserAgent.ParseAdd("AO2DCLauncher/0.4.4");
+            request.Headers.UserAgent.ParseAdd("AO2DCLauncher/0.4.5");
             var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false);
             int status = (int)response.StatusCode;
             if (status is 301 or 302 or 303 or 307 or 308)
@@ -252,5 +252,6 @@ internal static class BuildKitDownloader
         return matches[0];
     }
 }
+
 
 

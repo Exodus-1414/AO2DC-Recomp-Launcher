@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Launcher version (for example 0.4.4)
+        description: Launcher version (for example 0.4.5)
         required: true
-        default: '0.4.4'
+        default: '0.4.5'
         type: string
 
 # Only the release workflow needs write access. No personal token is embedded in the app.
@@ -39,7 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ($env:RELEASE_VERSION -notmatch '^\d+\.\d+\.\d+$') {
-            throw 'Use a three-part numeric version such as 0.4.4.'
+            throw 'Use a three-part numeric version such as 0.4.5.'
           }
           & gh release view ("v" + $env:RELEASE_VERSION) --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) {
@@ -98,5 +98,6 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not $sourceCommit) { throw 'Could not identify checked-out source commit.' }
           & gh release create $tag @files --repo $env:GITHUB_REPOSITORY --target $sourceCommit --title "Launcher $tag" --notes "AO2DC launcher update. Contains launcher components only, no game content."
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
+
 
 

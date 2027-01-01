@@ -29,11 +29,13 @@ public partial class MainWindow : Window
     private bool _gameRunning;
     private DependencyReport? _dependencies;
     private FsrPreference _fsrPreference;
+    private int _buildJobsPreference;
     private CancellationTokenSource? _kitDownloadCts;
-    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.4";
+    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.5";
     private readonly string _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AO2DCLauncher", "launcher.log");
     private string PathsFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "install-paths.json");
     private string BuildPreferenceFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "build-fsr-preference.txt");
+    private string BuildJobsFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "build-jobs-preference.txt");
     private string SettingsFile => Path.Combine(_kitPath!, "settings", "hardware.toml");
     private string BuildFolder => Path.Combine(_kitPath!, "out", "build", "win-amd64-release");
     private string GameExe => Path.Combine(BuildFolder, "ArmyOfTwoTDC X360 Recomp.exe");
@@ -68,6 +70,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { TryLog($"Could not restore paths: {ex.Message}"); }
         LoadBuildPreference();
+        LoadJobsPreference();
         RefreshPaths(); LoadSettings(); UpdateButtons();
     }
 
@@ -123,12 +126,87 @@ public partial class MainWindow : Window
         FsrScalingItem.IsEnabled = last != false;
     }
 
+    private void LoadJobsPreference()
+    {
+        for (int jobs = 1; jobs <= BuildResources.MaxJobs; jobs++)
+        {
+            string label = jobs switch { 1 => "1 job — minimum parallelism", 2 => "2 jobs — low memory", 4 => "4 jobs — balanced",
+                8 => "8 jobs — performance", _ => jobs + " jobs" };
+            BuildJobsBox.Items.Add(new ComboBoxItem { Content = label, Tag = BuildResources.PreferenceTag(jobs) });
+        }
+        try { _buildJobsPreference = BuildResources.ParsePreference(File.Exists(BuildJobsFile) ? File.ReadAllText(BuildJobsFile) : null); }
+        catch (Exception ex) { TryLog("Could not restore build job preference: " + ex.Message); _buildJobsPreference = 0; }
+        SelectTag(BuildJobsBox, BuildResources.PreferenceTag(_buildJobsPreference));
+        BuildJobsBox.SelectionChanged += BuildJobs_Changed;
+    }
+
+    private void BuildJobs_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (Locked) return;
+        int choice = BuildResources.ParsePreference(SelectedTag(BuildJobsBox));
+        if (choice == _buildJobsPreference) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(BuildJobsFile)!);
+            string temp = BuildJobsFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllText(temp, BuildResources.PreferenceTag(choice));
+            File.Move(temp, BuildJobsFile, overwrite: true);
+            _buildJobsPreference = choice;
+            TryLog("Compilation job preference saved: " + BuildResources.PreferenceTag(choice));
+            RefreshResources();
+        }
+        catch (Exception ex)
+        {
+            BuildJobsBox.SelectionChanged -= BuildJobs_Changed;
+            SelectTag(BuildJobsBox, BuildResources.PreferenceTag(_buildJobsPreference));
+            BuildJobsBox.SelectionChanged += BuildJobs_Changed;
+            ReportError("Build job preference not saved", ex);
+        }
+    }
+
+    private void RefreshResources_Click(object sender, RoutedEventArgs e) => RefreshResources();
+
+    private BuildResourcePlan RefreshResources()
+    {
+        var hardware = BuildResources.Read(_kitPath);
+        var plan = BuildResources.Plan(hardware, _buildJobsPreference);
+        ResourceSummaryText.Text = BuildResources.Summary(hardware, plan);
+        ResourceWarningText.Text = (plan.BlockReason is null ? "" : plan.BlockReason + "\n") + string.Join("\n", plan.Warnings);
+        GameResourceText.Text = ResourceSummaryText.Text + (plan.BlockReason is not null ? "\nBuild blocked: free disk space first." :
+            plan.Warnings.Length > 0 ? "\nReview resource warnings in Settings before building." : "");
+        return plan;
+    }
+
+    private BuildResourcePlan? ConfirmBuildResources()
+    {
+        var plan = RefreshResources();
+        TryLog("Build resources: " + ResourceSummaryText.Text);
+        if (plan.BlockReason is not null)
+        {
+            TryLog("Resource preflight blocked: " + plan.BlockReason);
+            MessageBox.Show(plan.BlockReason, "Insufficient build space", MessageBoxButton.OK, MessageBoxImage.Warning);
+            StatusText.Text = "Build not started — free disk space and use Build only";
+            return null;
+        }
+        foreach (string warning in plan.Warnings) TryLog("Resource warning: " + warning);
+        if (plan.Warnings.Length > 0 && MessageBox.Show(string.Join("\n\n", plan.Warnings) +
+            $"\n\nContinue with at most {plan.Jobs} concurrent compiler jobs? The launcher will not delete files, change system RAM settings, or clear the build cache.",
+            "Build resource warnings", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            TryLog("Build canceled at resource preflight. Existing files preserved.");
+            StatusText.Text = "Build not started — adjust resources and use Build only";
+            return null;
+        }
+        return plan;
+    }
+
     private void RefreshPaths()
     {
         IsoPathBox.Text = _source ?? "";
         KitPathBox.Text = _kitPath ?? "";
         TuPathBox.Text = File.Exists(_tuPath) ? _tuPath! : (HasKit() && File.Exists(Path.Combine(_kitPath!, "title_update", TuName)) ? Path.Combine(_kitPath!, "title_update", TuName) : _tuPath ?? "");
         IsoInfoText.Text = HasSource() ? (Directory.Exists(_source) ? "Extracted disc folder" : "Disc image — built-in read-only extraction") : "Choose an ISO or a folder containing default.xex.";
+        RefreshResources();
         DlcStatus.Text = HasKit() ? $"{DlcNames.Count(n => File.Exists(Path.Combine(_kitPath!, "dlc", n)))} of 2 supported DLC packages present." : "Select the native build kit first.";
     }
     private void RememberPaths()
@@ -428,6 +506,19 @@ public partial class MainWindow : Window
         {
             var deps = await RequireDependencies();
             await ValidateSelectedTu();
+            var initialDisk = BuildResources.Read(kit).KitFreeSpace;
+            if (initialDisk is long bytes && bytes < BuildResources.MinimumBuildDisk)
+                throw new IOException("Less than 2 GiB is free on the build-kit drive. Free unrelated disk space before importing or building. No existing assets were replaced.");
+            if (!Same(source, assets) && File.Exists(source) && initialDisk is long free &&
+                free - new FileInfo(source).Length < BuildResources.RecommendedDisk &&
+                free >= new FileInfo(source).Length + 256L * 1024 * 1024 &&
+                MessageBox.Show("After extracting this ISO, estimated free build space may be below the recommended 15 GB. Existing backups also consume space. Import anyway? You can use Build only later after freeing unrelated files.",
+                    "Low projected storage", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            {
+                TryLog("Import canceled after projected build-space warning. Existing files preserved.");
+                StatusText.Text = "Import not started — free disk space";
+                return;
+            }
             _verified = false;
             if (!Same(source, assets))
             {
@@ -542,12 +633,23 @@ public partial class MainWindow : Window
     {
         if (Locked || !BuildButton.IsEnabled || !ConfirmBuild("Build the verified game files with the selected kit?")) return;
         SetBusy(true, "Checking build prerequisites");
-        try { var deps = await RequireDependencies(); await InstallSelectedTu(); await BuildCore(deps); }
+        try
+        {
+            var deps = await RequireDependencies();
+            var disk = BuildResources.Read(_kitPath).KitFreeSpace;
+            if (disk is long bytes && bytes < BuildResources.MinimumBuildDisk)
+                throw new IOException("Less than 2 GiB is free on the build-kit drive. Free unrelated disk space before starting. No existing assets were replaced.");
+            await InstallSelectedTu();
+            await BuildCore(deps);
+        }
         catch (Exception ex) { ReportError("Build failed", ex); }
         finally { RefreshPaths(); LoadSettings(); SetBusy(false); }
     }
     private async Task BuildCore(DependencyReport deps)
     {
+        // Check actual free resources before invalidating any existing successful build marker.
+        var resources = ConfirmBuildResources();
+        if (resources is null) return;
         _verified = false;
         if (File.Exists(BuildMarker)) File.Delete(BuildMarker);
         StatusText.Text = "Verifying game and title update";
@@ -568,7 +670,7 @@ public partial class MainWindow : Window
         TryLog($"FSR build: {(decision.Enabled ? "enabled" : "disabled")} — {decision.Reason}.");
         // Both attempts use the same verified files and incremental build directory.
         var attempt = await BuildRecovery.RunWithFallbackAsync(_fsrPreference, decision.Enabled,
-            enabled => RunNativeBuild(deps, enabled),
+            enabled => RunNativeBuild(deps, enabled, resources.Jobs),
             () => TryLog("Optional FidelityFX download failed. Retrying once without FSR; no ISO re-import or asset changes."));
         bool fsrEnabled = attempt.FsrEnabled;
         if (attempt.ExitCode != 0 || !HasOutput())
@@ -586,20 +688,56 @@ public partial class MainWindow : Window
         StatusText.Text = fsrEnabled ? "Build complete — ready to play" : "Build complete (no FSR) — ready to play";
     }
 
-    private async Task<NativeBuildResult> RunNativeBuild(DependencyReport deps, bool fsrEnabled)
+    private async Task<NativeBuildResult> RunNativeBuild(DependencyReport deps, bool fsrEnabled, int jobs)
     {
         StatusText.Text = "Compiling locally — " + (fsrEnabled ? "FSR enabled" : "FSR disabled");
         var start = new ProcessStartInfo("cmd.exe") { WorkingDirectory = _kitPath! };
         start.ArgumentList.Add("/d"); start.ArgumentList.Add("/c"); start.ArgumentList.Add("build_from_dump.bat");
         BuildRecovery.ApplyBuildEnvironment(start, deps.BuildPath, fsrEnabled);
+        BuildResources.ApplyJobLimit(start, jobs);
+        TryLog($"Compiler job limit: {jobs} (CMAKE_BUILD_PARALLEL_LEVEL; per-build child environment only).");
         var log = new BuildAttemptLog();
-        int result = await RunProcessAsync(start, line =>
+        NinjaBatch? batch = null;
+        var elapsed = Stopwatch.StartNew();
+        string memory = "unknown", disk = "unknown";
+        bool lowDiskLogged = false;
+        void SampleResources()
         {
-            string? stage = log.Observe(line);
-            if (stage is not null) StatusText.Text = stage;
-        });
-        TryLog($"Build exited with code {result} (FSR {(fsrEnabled ? "enabled" : "disabled")}).");
-        return new(result, log, fsrEnabled);
+            var current = BuildResources.Read(_kitPath);
+            memory = BuildResources.FormatGiB(current.AvailableMemory);
+            disk = BuildResources.FormatGiB(current.KitFreeSpace);
+            if (!lowDiskLogged && current.KitFreeSpace is long space && space < BuildResources.MinimumBuildDisk)
+            {
+                lowDiskLogged = true;
+                TryLog("WARNING: build drive is below 2 GiB free. Free unrelated storage if safe; do not delete files used by the running build. The launcher does not automatically stop or delete anything.");
+            }
+        }
+        void ShowActivity()
+        {
+            string progress = batch is null ? "" : $"Current Ninja batch: {batch.Completed}/{batch.Total} • ";
+            BuildActivityText.Text = $"{progress}{jobs} jobs max • {elapsed.Elapsed.ToString(@"hh\:mm\:ss")} elapsed • Free RAM {memory} • Free build space {disk}";
+        }
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        timer.Tick += (_, _) => { SampleResources(); ShowActivity(); };
+        BuildActivityText.Visibility = Visibility.Visible;
+        SampleResources(); ShowActivity(); timer.Start();
+        try
+        {
+            int result = await RunProcessAsync(start, line =>
+            {
+                string? stage = log.Observe(line);
+                if (stage is not null) { StatusText.Text = stage; batch = null; ShowActivity(); }
+                else if (BuildResources.ParseNinjaBatch(line) is NinjaBatch next) { batch = next; ShowActivity(); }
+            });
+            TryLog($"Build exited with code {result} (FSR {(fsrEnabled ? "enabled" : "disabled")}; {jobs} jobs max; elapsed {elapsed.Elapsed.ToString(@"hh\:mm\:ss")}).");
+            return new(result, log, fsrEnabled);
+        }
+        finally
+        {
+            timer.Stop();
+            BuildActivityText.Visibility = Visibility.Collapsed;
+            RefreshResources();
+        }
     }
 
     private async void Play_Click(object sender, RoutedEventArgs e)
@@ -952,5 +1090,6 @@ public partial class MainWindow : Window
         catch (UnauthorizedAccessException) { }
     }
 }
+
 
 

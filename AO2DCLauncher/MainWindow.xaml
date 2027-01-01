@@ -124,6 +124,8 @@
       <Border Background="#191613" BorderBrush="#554438" BorderThickness="1" Padding="14" Margin="0,18,0,0">
        <StackPanel>
         <TextBlock x:Name="InstallState" Text="Not installed" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
+        <TextBlock x:Name="GameResourceText" Style="{StaticResource Sub}" Text="Build resources will be checked before compilation."/>
+        <Button Content="Refresh resources" Click="RefreshResources_Click" HorizontalAlignment="Left" Margin="0,0,0,6"/>
         <TextBlock Style="{StaticResource Sub}" Text="Install &amp; build imports the files, checks their SHA-256 hashes and runs the native build in the background. The original ISO is preserved."/>
         <WrapPanel HorizontalAlignment="Right">
          <Button x:Name="VerifyButton" Content="Verify installed files" Click="Verify_Click"/>
@@ -139,6 +141,14 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
      <StackPanel x:Name="SettingsPanel" Margin="24,20">
       <TextBlock Text="Build settings" FontSize="23" FontWeight="Bold"/>
+      <TextBlock Text="Compilation parallelism" Style="{StaticResource Label}"/>
+      <ComboBox x:Name="BuildJobsBox">
+       <ComboBoxItem Content="Automatic (recommended)" Tag="Auto"/>
+      </ComboBox>
+      <TextBlock Style="{StaticResource Sub}" Text="Limits simultaneous CMake/Ninja build jobs. Fewer jobs can reduce peak RAM use but can take longer. Does not cap memory used by a single linker or code generator. Saved immediately; applies on the next build."/>
+      <TextBlock x:Name="ResourceSummaryText" Style="{StaticResource Sub}"/>
+      <TextBlock x:Name="ResourceWarningText" Style="{StaticResource Sub}" Foreground="#E5B46F"/>
+      <Button Content="Refresh resources" Click="RefreshResources_Click" HorizontalAlignment="Left" Margin="0,0,0,6"/>
       <TextBlock Text="FidelityFX (FSR) build support" Style="{StaticResource Label}"/>
       <ComboBox x:Name="FsrBuildModeBox">
        <ComboBoxItem Content="Automatic (recommended)" Tag="Auto"/>
@@ -196,11 +206,13 @@
     <Button x:Name="PlayButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="PLAY" MinWidth="138" Click="Play_Click"/>
     <StackPanel VerticalAlignment="Center" Margin="0,0,20,0">
      <TextBlock x:Name="StatusText" FontWeight="SemiBold" Foreground="{StaticResource Sand}" Text="Waiting for input" TextWrapping="Wrap"/>
+     <TextBlock x:Name="BuildActivityText" Visibility="Collapsed" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/>
      <ProgressBar x:Name="Progress" Margin="0,8,0,0" Height="5" Maximum="100" Foreground="#A15860" Background="#3C3025"/>
     </StackPanel>
    </DockPanel>
   </Border>
  </Grid>
 </Window>
+
 
 
