@@ -263,6 +263,10 @@
      <StackPanel Margin="0,0,0,12">
       <TextBlock Text="Runtime health" FontSize="19" FontWeight="Bold"/>
       <TextBlock x:Name="RuntimeSessionText" Style="{StaticResource Sub}" Text="Launch the game to monitor its process."/>
+      <WrapPanel Margin="0,0,0,5">
+       <CheckBox x:Name="EnableBridgeBox" Content="Enable adapter connection on next Play" ToolTip="Only a compatible native host can connect. No game modification."/>
+       <Button Content="Runtime connection" Click="OpenBridge_Click"/>
+      </WrapPanel>
       <TextBlock x:Name="RuntimeSummaryText" TextWrapping="Wrap" MaxHeight="85" Foreground="{StaticResource Muted}" Text="Frame timings come from the runtime log."/>
       <TextBlock x:Name="GpuText" TextWrapping="Wrap" MaxHeight="80" Foreground="{StaticResource Muted}" Margin="0,6,0,6" Text="Detect your display adapters and choose the high-performance GPU in Windows Graphics settings."/>
       <WrapPanel>
@@ -297,6 +301,7 @@
   </Border>
  </Grid>
 </Window>
+
 
 
 

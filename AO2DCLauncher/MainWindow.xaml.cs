@@ -755,7 +755,10 @@ public partial class MainWindow : Window
             if (!ConfirmCompatibleScaling()) return;
             var free = BuildResources.Read(_kitPath).KitFreeSpace;
             if (free is long available && available < 2L * 1024 * 1024 * 1024 && MessageBox.Show("Less than 2 GiB free on the kit drive. The first launch may install about 1.4 GB of HD textures and compile shaders. Free disk space if possible. Launch anyway?", "Low game disk space", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            using var process = Process.Start(new ProcessStartInfo(GameExe) { WorkingDirectory = BuildFolder, UseShellExecute = false }) ?? throw new IOException("Could not start game.");
+            var start = new ProcessStartInfo(GameExe) { WorkingDirectory = BuildFolder, UseShellExecute = false };
+            using var bridge = PrepareRuntimeBridge(start);
+            using var process = Process.Start(start) ?? throw new IOException("Could not start game.");
+            bridge?.Start(process.Id);
             _gameRunning = true;
             SetBusy(false, "Game running");
             await MonitorGameAsync(process);
@@ -763,7 +766,7 @@ public partial class MainWindow : Window
             if (process.ExitCode == 0) StatusText.Text = "Game closed";
         }
         catch (Exception ex) { ReportError("Launch failed", ex); }
-        finally { _gameRunning = false; SetBusy(false); LoadSettings(); }
+        finally { _runtimeBridge = null; _gameRunning = false; SetBusy(false); LoadSettings(); }
     }
     private void ReportError(string title, Exception ex)
     {
@@ -1099,6 +1102,7 @@ public partial class MainWindow : Window
         catch (UnauthorizedAccessException) { }
     }
 }
+
 
 
 
