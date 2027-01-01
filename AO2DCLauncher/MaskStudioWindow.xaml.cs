@@ -292,3 +292,4 @@ public partial class MaskStudioWindow : Window
         }catch(Exception ex){Status("Open failed: "+ex.Message);}
     }
 }
+

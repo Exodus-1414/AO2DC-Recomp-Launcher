@@ -47,3 +47,4 @@ public sealed class OfflineCheatPolicy
                 One(feature)&&(_enabled&_capabilities&feature)!=0?0:amount;
     }
 }
+

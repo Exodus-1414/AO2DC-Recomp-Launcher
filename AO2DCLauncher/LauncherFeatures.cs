@@ -23,7 +23,7 @@ internal static class LauncherFeatures
         ("keybind_rstick_left", "Look left (keys)", "Numpad4"), ("keybind_rstick_right", "Look right (keys)", "Numpad6")
     };
     private static Regex Assignment(string key) => new(@"(?m)^[ \t]*" + Regex.Escape(key) + @"[ \t]*=");
-    private static Regex Value(string key) => new(@"(?m)^(?<prefix>[ \t]*" + Regex.Escape(key) + @"[ \t]*=[ \t]*)(?<v>""[^""\r\n]*""|true|false|[0-9]+(?:\.[0-9]+)?)(?<suffix>[ \t]*(?:#[^\r\n]*)?)(?=\r?$)");
+    private static Regex Value(string key) => new(@"(?m)^(?<prefix>[ \t]*" + Regex.Escape(key) + @"[ \t]*=[ \t]*)(?<v>""[^""\r\n]*""|true|false|-?[0-9]+(?:\.[0-9]+)?)(?<suffix>[ \t]*(?:#[^\r\n]*)?)(?=\r?$)");
     internal static string? Read(string text, string key)
     {
         if (Assignment(key).Matches(text).Count != 1) return null;
@@ -36,7 +36,7 @@ internal static class LauncherFeatures
         string text = original;
         foreach (var (key, value) in values)
         {
-            if (!Regex.IsMatch(key, @"\A[a-z][a-z0-9_]*\z") || !Regex.IsMatch(value, @"\A(?:""[A-Za-z0-9_ ,.-]*""|true|false|[0-9]+(?:\.[0-9]+)?)\z")) throw new IOException("Invalid setting value.");
+            if (!Regex.IsMatch(key, @"\A[a-z][a-z0-9_]*\z") || !Regex.IsMatch(value, @"\A(?:""[A-Za-z0-9_ ,.-]*""|true|false|-?[0-9]+(?:\.[0-9]+)?)\z")) throw new IOException("Invalid setting value.");
             int assignments = Assignment(key).Matches(text).Count;
             if (assignments == 0)
             {

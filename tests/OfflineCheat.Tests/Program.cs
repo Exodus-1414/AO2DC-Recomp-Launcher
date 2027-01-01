@@ -38,3 +38,4 @@ Check(pixels.SequenceEqual(new byte[]{0,0,0,0, 12,25,37,64, 10,20,30,90}),"premu
 try{MaskPixels.Erase(new byte[4],new byte[8]);throw new Exception("bad buffer accepted");}
 catch(ArgumentException){}
 Console.WriteLine("Mask pixel policy: all assertions passed.");
+

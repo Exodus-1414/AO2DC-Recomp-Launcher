@@ -34,3 +34,4 @@ internal static class Program
         Console.WriteLine("Native Mask Studio smoke: constructor, fill, undo, redo, clear and independent guide passed.");
     }
 }
+

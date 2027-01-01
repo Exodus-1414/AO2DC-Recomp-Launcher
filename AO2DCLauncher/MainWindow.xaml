@@ -193,6 +193,17 @@
        <CheckBox x:Name="FpsCounterBox" Content="Show in-game FPS counter"/>
        <CheckBox x:Name="ReadbackAccessBox" Content="Readback on access (turn off if the game freezes)"/>
        <TextBlock Style="{StaticResource Sub}" Text="These are upstream 1.7 settings; 60 FPS forces fast readback, and freezes may improve with readback on access disabled. Restart after saving."/>
+       <TextBlock Text="Additional graphics and sound" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}" Margin="0,20,0,6"/>
+       <TextBlock Text="Texture filtering" Style="{StaticResource Label}"/>
+       <ComboBox x:Name="TextureFilterBox"><ComboBoxItem Content="Game default" Tag="-1"/><ComboBoxItem Content="2×" Tag="2"/><ComboBoxItem Content="4×" Tag="3"/><ComboBoxItem Content="8×" Tag="4"/><ComboBoxItem Content="16×" Tag="5"/></ComboBox>
+       <TextBlock Text="D3D12 texture pool" Style="{StaticResource Label}"/>
+       <ComboBox x:Name="TexturePoolBox"><ComboBoxItem Content="256 MiB (recommended)" Tag="256"/><ComboBoxItem Content="Off (test low VRAM)" Tag="0"/></ComboBox>
+       <CheckBox x:Name="AudioMuteBox" Content="Mute game audio"/>
+       <CheckBox x:Name="AudioLimiterBox" Content="Audio limiter (recommended)"/>
+       <TextBlock Text="Audio buffer" Style="{StaticResource Label}"/>
+       <ComboBox x:Name="AudioBufferBox"><ComboBoxItem Content="8 frames (test; may crackle)" Tag="8"/><ComboBoxItem Content="16 frames (shipped default)" Tag="16"/><ComboBoxItem Content="32 frames (more buffering)" Tag="32"/></ComboBox>
+       <TextBlock Style="{StaticResource Sub}" Text="Music/effects/dialogue volumes remain in the game's Options menu. Larger audio buffers may add audio latency; the original 16-frame setting is recommended."/>
+       <CheckBox x:Name="ClaimP1Box" Content="First controller pressing START claims Player 1"/>
        <TextBlock Text="Input" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}" Margin="0,26,0,6"/>
        <CheckBox x:Name="KeyboardBox" Content="Enable mouse and keyboard mode"/>
        <CheckBox x:Name="MouseBox" Content="Mouse aiming"/>
@@ -228,7 +239,13 @@
       <WrapPanel><Button Content="Switch kit" Click="SwitchKit_Click"/><Button Content="Refresh library" Click="RefreshLibrary_Click"/><Button Content="Release notes (kit 1.7)" Click="ReleaseNotes_Click"/><Button Content="Launcher releases" Click="LauncherNotes_Click"/></WrapPanel>
       <TextBlock Text="Saves and local profiles" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}" Margin="0,24,0,6"/>
       <TextBlock Style="{StaticResource Sub}" Text="Press F6 in the game for verified save backups, restores, importing older saves and Player 2 local profiles. The runtime coordinates save writes; the launcher does not copy or edit live save files."/>
-      <WrapPanel><Button Content="Open save data" Click="OpenSaves_Click"/><Button Content="Save Manager guide" Click="SaveManagerHelp_Click"/></WrapPanel>
+      <WrapPanel><Button Content="Open save data" Click="OpenSaves_Click"/><Button Content="Save Manager guide" Click="SaveManagerHelp_Click"/><Button Content="Open F6 backups" Click="OpenSaveBackups_Click"/><Button Content="Verify backup" Click="VerifySaveBackup_Click"/></WrapPanel>
+      <TextBlock x:Name="BackupResultText" Style="{StaticResource Sub}" Text="Read-only verification of a chosen F6 backup; restoration remains coordinated by F6."/>
+      <TextBlock Text="Offline achievements" Style="{StaticResource Label}"/>
+      <TextBlock x:Name="AchievementSummary" Style="{StaticResource Sub}" Text="Refresh to inspect the selected kit's offline achievement state."/>
+      <Button Content="Refresh unlocks" Click="RefreshAchievements_Click" HorizontalAlignment="Left"/>
+      <TextBox x:Name="AchievementDetails" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Height="95" VerticalContentAlignment="Top" Margin="0,8,0,0"/>
+      <TextBlock Style="{StaticResource Sub}" Text="Only recorded IDs and timestamps are read; no achievement names, icons, locked catalog, unlock edits or fake progress."/>
       <TextBlock Text="Local controllers" Style="{StaticResource Label}"/>
       <TextBlock x:Name="ControllerText" Style="{StaticResource Sub}" Text="Detect connected XInput controllers. The first controller to press START becomes Player 1; use F6 for Player 2 profiles."/>
       <Button Content="Detect controllers" HorizontalAlignment="Left" Click="DetectControllers_Click"/>
@@ -247,7 +264,10 @@
       <TextBlock Text="Configuration mods" FontSize="23" FontWeight="Bold"/>
       <TextBlock Style="{StaticResource Sub}" Text="Import, export and share local JSON configuration profiles for the pinned 1.7 runtime. Profiles can alter documented graphics, input and supported runtime options only. No scripts, DLLs, game executable patches or arbitrary flags are run."/>
       <WrapPanel><Button Content="Choose profile" Click="BrowseMod_Click"/><Button Content="Export current profile" Click="ExportMod_Click"/><Button Content="Open profiles folder" Click="OpenProfiles_Click"/></WrapPanel>
-      <TextBlock Text="Preview" Style="{StaticResource Label}"/>
+      <TextBlock Text="Saved local profiles" Style="{StaticResource Label}"/>
+      <ComboBox x:Name="ProfileLibraryBox" HorizontalAlignment="Stretch"/>
+      <WrapPanel Margin="0,8,0,0"><Button Content="Load selected" Click="LoadLibraryProfile_Click"/><Button Content="Refresh list" Click="RefreshProfiles_Click"/><Button x:Name="StoreProfileButton" Content="Save preview to library" Click="StoreProfile_Click" IsEnabled="False"/></WrapPanel>
+      <TextBlock Text="Preview (current → proposed)" Style="{StaticResource Label}"/>
       <TextBox x:Name="ModPreview" Text="No profile selected." TextWrapping="Wrap" AcceptsReturn="True" VerticalContentAlignment="Top" Height="190" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"/>
       <WrapPanel Margin="0,8,0,12"><Button x:Name="ApplyModButton" Content="Apply selected profile" Click="ApplyMod_Click" Style="{StaticResource Primary}" IsEnabled="False"/><Button Content="Restore settings backup" Click="RestoreSettings_Click"/></WrapPanel>
       <TextBlock x:Name="ModStatusText" Style="{StaticResource Sub}" Text="Profiles are validated and settings are backed up before changes."/>
@@ -259,6 +279,24 @@
       <TextBlock Text="Offline gameplay cheats" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
       <TextBlock Style="{StaticResource Sub}" Text="Not supported by the pinned runtime. God mode, unlimited ammo and other gameplay cheats need documented upstream support before the launcher can expose them. No memory injection, XEX/DLL patches, or save edits. The cheat lab below is an explicitly separate offline simulation, not game controls."/>
       <Button HorizontalAlignment="Left" Content="Open cheat lab (simulation)" Click="CheatLab_Click"/>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
+   <TabItem Header="Performance">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+     <StackPanel x:Name="PerformancePanel" Margin="24,20">
+      <TextBlock Text="Frame timing capture" FontSize="23" FontWeight="Bold"/>
+      <TextBlock Style="{StaticResource Sub}" Text="Capture a short repeatable run using the upstream 1.7 per-swap trace. Finish the run by exiting normally, then compare results using the same mission and settings. This records timing, not input latency, and does not change gameplay or persistent settings."/>
+      <CheckBox x:Name="CaptureNextBox" Content="Capture next launch only (requires 2 GiB free disk space)"/>
+      <TextBlock Style="{StaticResource Sub}" Text="A trace can grow while playing. Use a short session (2–3 minutes); the analyzer accepts files up to 32 MiB. No game is killed or automatically restarted."/>
+      <Button Content="Analyze completed CSV trace" Click="AnalyzeTrace_Click" HorizontalAlignment="Left"/>
+      <TextBlock x:Name="TraceStatus" Style="{StaticResource Sub}" Text="No capture analyzed."/>
+      <TextBlock x:Name="TraceStats" TextWrapping="Wrap" FontSize="15" Foreground="{StaticResource Sand}"/>
+      <Separator Background="#554438" Margin="0,22,0,12"/>
+      <TextBlock Text="Shader cache" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
+      <TextBlock x:Name="CacheStatus" Style="{StaticResource Sub}" Text="Inspect the cache to check the space it occupies."/>
+      <WrapPanel><Button Content="Inspect cache" Click="InspectCache_Click"/><Button Content="Open cache" Click="OpenShaderCache_Click"/></WrapPanel>
+      <TextBlock Style="{StaticResource Sub}" Text="The native runtime compiles shaders during normal gameplay. A separate shader-precompile command is not documented for 1.7. Keep the existing cache to avoid repeated first-run stalls."/>
      </StackPanel>
     </ScrollViewer>
    </TabItem>
@@ -302,6 +340,7 @@
   </Border>
  </Grid>
 </Window>
+
 
 
 

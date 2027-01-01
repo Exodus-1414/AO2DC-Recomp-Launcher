@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Launcher version (for example 0.5.0)
+        description: Launcher version (for example 0.5.1)
         required: true
-        default: '0.5.0'
+        default: '0.5.1'
         type: string
 
 # Only the release workflow needs write access. No personal token is embedded in the app.
@@ -39,7 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ($env:RELEASE_VERSION -notmatch '^\d+\.\d+\.\d+$') {
-            throw 'Use a three-part numeric version such as 0.5.0.'
+            throw 'Use a three-part numeric version such as 0.5.1.'
           }
           & gh release view ("v" + $env:RELEASE_VERSION) --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -eq 0) {

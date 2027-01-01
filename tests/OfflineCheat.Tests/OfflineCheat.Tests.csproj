@@ -5,3 +5,4 @@
   </PropertyGroup>
   <ItemGroup><Compile Include="../../AO2DCLauncher/OfflineCheatPolicy.cs" Link="OfflineCheatPolicy.cs"/><Compile Include="../../AO2DCLauncher/MaskPixels.cs" Link="MaskPixels.cs"/></ItemGroup>
 </Project>
+
