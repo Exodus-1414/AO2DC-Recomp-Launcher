@@ -13,3 +13,17 @@ else()
   target_compile_options(policy_test PRIVATE -UNDEBUG)
 endif()
 
+
+
+add_executable(probe_core_test local-probe/probe_core_test.cpp)
+target_compile_features(probe_core_test PRIVATE cxx_std_20)
+if(MSVC)
+  target_compile_options(probe_core_test PRIVATE /UNDEBUG)
+else()
+  target_compile_options(probe_core_test PRIVATE -UNDEBUG)
+endif()
+if(WIN32)
+  add_executable(probe_windows_test local-probe/windows_compile_test.cpp local-probe/native_host.cpp)
+  target_include_directories(probe_windows_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_features(probe_windows_test PRIVATE cxx_std_20)
+endif()
