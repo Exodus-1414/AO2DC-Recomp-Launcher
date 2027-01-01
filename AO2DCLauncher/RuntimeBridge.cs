@@ -153,3 +153,4 @@ public sealed class RuntimeBridgeSession : IDisposable
         else _=worker.ContinueWith(_=>_stop.Dispose(),TaskScheduler.Default);
     }
 }
+

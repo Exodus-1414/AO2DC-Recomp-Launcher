@@ -31,7 +31,7 @@ public partial class MainWindow : Window
     private FsrPreference _fsrPreference;
     private int _buildJobsPreference;
     private CancellationTokenSource? _kitDownloadCts;
-    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.5.0";
+    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.5.1";
     private readonly string _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AO2DCLauncher", "launcher.log");
     private string PathsFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "install-paths.json");
     private string BuildPreferenceFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "build-fsr-preference.txt");
@@ -341,6 +341,7 @@ public partial class MainWindow : Window
         InputsPanel.IsEnabled = !Locked;
         SettingsPanel.IsEnabled = !Locked;
         LibraryPanel.IsEnabled = !Locked;
+        PerformancePanel.IsEnabled = !Locked;
         ModPanel.IsEnabled = !Locked;
         UpdateButton.IsEnabled = !Locked;
         InstallState.Text = ReadyToPlay() ? "Installed — ready to play" : _verified ? "Files verified — build required" : "Installation not verified";
@@ -755,13 +756,15 @@ public partial class MainWindow : Window
             if (!ConfirmCompatibleScaling()) return;
             var free = BuildResources.Read(_kitPath).KitFreeSpace;
             if (free is long available && available < 2L * 1024 * 1024 * 1024 && MessageBox.Show("Less than 2 GiB free on the kit drive. The first launch may install about 1.4 GB of HD textures and compile shaders. Free disk space if possible. Launch anyway?", "Low game disk space", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            var start = new ProcessStartInfo(GameExe) { WorkingDirectory = BuildFolder, UseShellExecute = false };
+            var start = PrepareGameStart();
             using var bridge = PrepareRuntimeBridge(start);
             using var process = Process.Start(start) ?? throw new IOException("Could not start game.");
             bridge?.Start(process.Id);
             _gameRunning = true;
             SetBusy(false, "Game running");
             await MonitorGameAsync(process);
+            bridge?.Dispose();
+            await FinishSessionTrace();
             TryLog($"Game exited with code {process.ExitCode}.");
             if (process.ExitCode == 0) StatusText.Text = "Game closed";
         }

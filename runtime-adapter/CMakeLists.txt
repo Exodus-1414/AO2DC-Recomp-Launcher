@@ -12,3 +12,4 @@ if(MSVC)
 else()
   target_compile_options(policy_test PRIVATE -UNDEBUG)
 endif()
+

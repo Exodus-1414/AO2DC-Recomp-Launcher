@@ -21,3 +21,4 @@ int main(){
     }
     return saw_enabled&&saw_online?0:6;
 }
+

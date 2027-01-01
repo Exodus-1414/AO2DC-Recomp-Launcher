@@ -19,3 +19,4 @@ int main(){
     auto bytes=encode(p.current());assert(bytes[0]=='S'&&get64(bytes.data()+4)==next&&get32(bytes.data()+12)==1);
     std::cout<<"Native policy tests passed.\n";
 }
+

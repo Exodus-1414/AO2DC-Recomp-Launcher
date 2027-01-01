@@ -67,6 +67,20 @@ Owner diagnostics confirmed the full 1.7 native build completed with code 0 and 
 
 - [ ] Smoke-test config-only JSON mod profiles (preview/apply/export/restore) and rejected malformed profiles. Offline cheat flags require documented runtime support; do not inject or patch code or edit saves.
 
+## Proposed 0.5.1 player tools
+
+- v0.5.0 was merged after all five CI suites and Windows compilation passed. Verify on the owner’s existing install; real performance changes are not benchmarked.
+- [ ] Check local read-only achievement file format and compare displayed IDs/count after an earned unlock. No catalog is bundled.
+- [ ] Verify a real F6-generated backup and restore through F6 only. Inspector tests use invented fixture files, not game saves.
+- [ ] Capture repeatable short sessions with Performance versus Balanced preset, analyze completed traces; compare p95/p99 and swap rate, not claimed input latency. Keep shader caches intact.
+- [ ] Smoke-test config profile library, audio/texture controls and startup flags on owner's existing kit.
+- [ ] Upstream runtime dependencies: a documented offline gameplay-cheat API, custom-mask/asset overlay support, shader pre-warm CLI, full achievement metadata and local/online multiplayer networking. These are not launcher-only additions and remain unimplemented.
+
+## Proposed native workshop integration
+
+- [ ] Windows build and owner smoke test for Mods → Mask Studio, all shapes/stamps, undo/redo, erasing, JSON project reopening, and guide-free transparent PNG export. The new editor is launcher-only; it does not load textures into the game.
+- [ ] Validate offline cheat simulation policy and pixel erasing with synthetic regression tests. Cheat lab uses invented events, no native adapter or gameplay changes. Actual offline gameplay and texture integration still need documented upstream capabilities.
+- [ ] Owner review of the workshop after PR #7 merged; preserve all player tools and use an owner-approved unused version at publication.
 
 ## Proposed runtime adapter transport
 

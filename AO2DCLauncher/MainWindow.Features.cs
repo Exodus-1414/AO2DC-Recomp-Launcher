@@ -31,6 +31,7 @@ public partial class MainWindow
         BindingActionBox.SelectedIndex = 0;
         _featureInitialized = true;
         PlaytimeText.Text = "Time running via launcher: " + LauncherFeatures.Duration(_playSeconds);
+        RefreshProfileLibrary();
     }
     private void RefreshFeatureState()
     {
@@ -49,6 +50,7 @@ public partial class MainWindow
         KitHistoryBox.Items.Clear();
         foreach (string kit in _knownKits.Where(k=>Directory.Exists(k))) KitHistoryBox.Items.Add(kit);
         KitHistoryBox.SelectedItem = _knownKits.FirstOrDefault(k=>string.Equals(k,_kitPath,StringComparison.OrdinalIgnoreCase));
+        ClearPlayerToolState();
         FeatureStateText.Text = HasKit() ? "Selected kit • " + (HasOutput() ? "Native output present" : "Native output not yet built") : "No build kit selected.";
         StagingBox.Items.Clear();
         try
@@ -78,6 +80,12 @@ public partial class MainWindow
         InvertMouseBox.IsChecked = LauncherFeatures.Read(text,"mnk_invert_y") == "true";
         SensitivityBox.Text = LauncherFeatures.Read(text,"mnk_sensitivity") ?? "1.0";
         ReadbackAccessBox.IsChecked = (LauncherFeatures.Read(text,"ao2dc_readback_on_access") ?? "true") == "true";
+        AudioMuteBox.IsChecked=LauncherFeatures.Read(text,"audio_mute")=="true";
+        AudioLimiterBox.IsChecked=(LauncherFeatures.Read(text,"audio_limiter")??"true")=="true";
+        SelectTag(AudioBufferBox,LauncherFeatures.Read(text,"audio_maxqframes")??"16");
+        SelectTag(TextureFilterBox,LauncherFeatures.Read(text,"anisotropic_override")??"-1");
+        SelectTag(TexturePoolBox,LauncherFeatures.Read(text,"ao2dc_texture_pool_mb")??"256");
+        ClaimP1Box.IsChecked=(LauncherFeatures.Read(text,"start_claims_player_one")??"true")=="true";
         LoadBinding(text);
     }
     private string AppendFeatureSettings(string original, string updated)
@@ -94,6 +102,12 @@ public partial class MainWindow
         Add("show_fps",FpsCounterBox.IsChecked==true?"true":"false","false");
         Add("mnk_invert_y",InvertMouseBox.IsChecked==true?"true":"false","false");
         Add("ao2dc_readback_on_access",ReadbackAccessBox.IsChecked==true?"true":"false","true");
+        Add("audio_mute",AudioMuteBox.IsChecked==true?"true":"false","false");
+        Add("audio_limiter",AudioLimiterBox.IsChecked==true?"true":"false","true");
+        Add("start_claims_player_one",ClaimP1Box.IsChecked==true?"true":"false","true");
+        if(SelectedTag(AudioBufferBox) is string buffer)Add("audio_maxqframes",buffer,"16");
+        if(SelectedTag(TextureFilterBox) is string filter)Add("anisotropic_override",filter,"-1");
+        if(SelectedTag(TexturePoolBox) is string pool)Add("ao2dc_texture_pool_mb",pool,"256");
         string sensitivity=LauncherFeatures.Sensitivity(SensitivityBox.Text);
         if (LauncherFeatures.Sensitivity(LauncherFeatures.Read(original,"mnk_sensitivity")??"1.0")!=sensitivity) values["mnk_sensitivity"]=sensitivity;
         return LauncherFeatures.Apply(updated,values);

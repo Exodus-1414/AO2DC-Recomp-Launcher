@@ -10,7 +10,7 @@ internal static class ModProfiles
 {
     internal const int MaxBytes = 65536;
     internal const string Target = "AO2DC-Recomp-1.7";
-    internal static readonly string[] ConfigKeys = {"gpu_backend","resolution_scale","ao2dc_frame_rate","video_mode_refresh_rate","readback_resolve","present_effect","vsync","show_fps","fullscreen","window_width","window_height","mnk_mode","mnk_mouse","mnk_invert_y","mnk_sensitivity","ao2dc_disable_ssao","ao2dc_readback_on_access","start_claims_player_one","ao2dc_texture_pool_mb"};
+    internal static readonly string[] ConfigKeys = {"gpu_backend","resolution_scale","ao2dc_frame_rate","video_mode_refresh_rate","readback_resolve","present_effect","vsync","show_fps","fullscreen","window_width","window_height","mnk_mode","mnk_mouse","mnk_invert_y","mnk_sensitivity","ao2dc_disable_ssao","ao2dc_readback_on_access","start_claims_player_one","ao2dc_texture_pool_mb","audio_mute","audio_limiter","audio_maxqframes","anisotropic_override"};
     internal static IEnumerable<string> Keys => ConfigKeys.Concat(LauncherFeatures.Bindings.Select(b=>b.Key));
     internal static IReadOnlyDictionary<string,string> Parse(string text)
     {
@@ -28,7 +28,7 @@ internal static class ModProfiles
             string raw=p.Value.ValueKind switch{JsonValueKind.String=>p.Value.GetString()!,JsonValueKind.Number=>p.Value.GetRawText(),JsonValueKind.True=>"true",JsonValueKind.False=>"false",_=>throw new IOException("Invalid value type for "+key)};
             // Match the actual JSON type as well as the allowlisted scalar value.
             bool isString=key is "gpu_backend" or "readback_resolve" or "present_effect"||key.StartsWith("keybind_",StringComparison.Ordinal);
-            bool isBool=key is "vsync" or "show_fps" or "fullscreen" or "mnk_mode" or "mnk_mouse" or "mnk_invert_y" or "ao2dc_disable_ssao" or "ao2dc_readback_on_access" or "start_claims_player_one";
+            bool isBool=key is "vsync" or "show_fps" or "fullscreen" or "mnk_mode" or "mnk_mouse" or "mnk_invert_y" or "ao2dc_disable_ssao" or "ao2dc_readback_on_access" or "start_claims_player_one" or "audio_mute" or "audio_limiter";
             if(isString ? p.Value.ValueKind!=JsonValueKind.String : isBool ? p.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False) : p.Value.ValueKind!=JsonValueKind.Number)throw new IOException("Wrong value type for "+key);
             edited.Add(key,Validate(key,raw));
         }
@@ -47,11 +47,13 @@ internal static class ModProfiles
             "video_mode_refresh_rate" when raw=="60" => raw,
             "readback_resolve" when raw is "fast" or "full" => "\""+raw+"\"",
             "present_effect" when raw is "bilinear" or "fsr" => "\""+raw+"\"",
-            "vsync" or "show_fps" or "fullscreen" or "mnk_mode" or "mnk_mouse" or "mnk_invert_y" or "ao2dc_disable_ssao" or "ao2dc_readback_on_access" or "start_claims_player_one" when raw is "true" or "false" => raw,
+            "vsync" or "show_fps" or "fullscreen" or "mnk_mode" or "mnk_mouse" or "mnk_invert_y" or "ao2dc_disable_ssao" or "ao2dc_readback_on_access" or "start_claims_player_one" or "audio_mute" or "audio_limiter" when raw is "true" or "false" => raw,
             "window_width" when raw is "1280" or "1600" or "1920" or "2560" => raw,
             "window_height" when raw is "720" or "900" or "1080" or "1440" => raw,
             "mnk_sensitivity" => LauncherFeatures.Sensitivity(raw),
             "ao2dc_texture_pool_mb" when raw is "0" or "256" => raw,
+            "audio_maxqframes" when int.TryParse(raw,out int frames)&&frames>=4&&frames<=64 => raw,
+            "anisotropic_override" when raw is "-1" or "2" or "3" or "4" or "5" => raw,
             _=>throw new IOException("Unsupported profile value for "+key)
         };
     }

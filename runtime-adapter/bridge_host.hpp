@@ -63,3 +63,4 @@ inline std::array<std::uint8_t,24> encode(status s) {
     return result;
 }
 }
+

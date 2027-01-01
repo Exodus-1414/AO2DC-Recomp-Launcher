@@ -45,6 +45,12 @@ jobs:
       - name: Test launcher feature policies
         run: dotnet run --project tests/LauncherFeatures.Tests/LauncherFeatures.Tests.csproj -c Release
 
+      - name: Test offline cheat simulation policy
+        run: dotnet run --project tests/OfflineCheat.Tests/OfflineCheat.Tests.csproj -c Release
+
+      - name: Smoke-test native mask studio controls (STA)
+        run: dotnet run --project tests/MaskStudio.Tests/MaskStudio.Tests.csproj -c Release
+
       - name: Build native adapter test host (no game files)
         shell: pwsh
         run: |
@@ -60,6 +66,7 @@ jobs:
 
       - name: Build Windows launcher
         run: dotnet build AO2DCLauncher/AO2DCLauncher.csproj -c Release
+
 
 
 

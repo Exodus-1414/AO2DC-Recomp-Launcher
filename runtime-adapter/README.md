@@ -66,3 +66,4 @@ No game executable is invoked. On a Linux shell the pure policy test can run:
   g++ -std=c++20 -pthread policy_test.cpp -o policy_test && ./policy_test
 
 Do not install the mock in a game or publish it in launcher releases.
+

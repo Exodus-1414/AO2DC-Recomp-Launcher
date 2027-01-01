@@ -40,8 +40,9 @@ using(var wrong=new RuntimeBridgeSession())
 {
     var info=new ProcessStartInfo("unused"){UseShellExecute=false};wrong.Configure(info);wrong.Start(Environment.ProcessId);
     using var client=new NamedPipeClientStream(".",info.Environment["AO2DC_BRIDGE_PIPE"]!,PipeDirection.InOut,PipeOptions.Asynchronous);
-    await client.ConnectAsync(3000);await client.WriteAsync(new byte[20]);
-    await Until(()=>wrong.Snapshot.State.StartsWith("Rejected"),"Wrong token/magic rejected");
+    await client.ConnectAsync(3000);var invalidToken=new byte[20];"A2R1"u8.CopyTo(invalidToken);
+    await client.WriteAsync(invalidToken);
+    await Until(()=>wrong.Snapshot.State.StartsWith("Rejected"),"Wrong token with valid magic rejected");
     Check(!wrong.SetRequested(1,true),"wrong token no request");
 }
 using(var bridge=new RuntimeBridgeSession())
@@ -63,3 +64,4 @@ using(var bridge=new RuntimeBridgeSession())
     finally{if(!host.HasExited){host.Kill();await host.WaitForExitAsync();}}
 }
 Console.WriteLine("Runtime adapter wire, PID, token, offline session and native mock integration passed.");
+

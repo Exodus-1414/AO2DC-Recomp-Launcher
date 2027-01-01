@@ -78,3 +78,4 @@ public partial class MainWindow
         win.Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};Refresh();timer.Start();win.Show();
     }
 }
+
