@@ -21,7 +21,7 @@ Check(!BridgeWire.ReadStatus(frame.AsSpan(0,23),out _,out _,out _,out _),"trunca
 Check(!BridgeWire.ValidFlag(3)&&!BridgeWire.ValidFlag(256)&&BridgeWire.ValidFlag(128),"single flag");
 Check(BridgeWire.Reply(1,3).SequenceEqual(new byte[]{67,77,78,68,1,0,0,0,0,0,0,0,3,0,0,0}),"reply bytes");
 if(!OperatingSystem.IsWindows()){Console.WriteLine("Wire tests passed; Windows pipe tests skipped.");return;}
-if(args.Length!=1)throw new Exception("Provide compiled native mock_host.exe.");
+if(args.Length is <1 or >2)throw new Exception("Provide compiled native mock_host.exe and optionally probe_windows_test.exe.");
 // Stock kit/no runtime connection must not allow any controls.
 using(var noHost=new RuntimeBridgeSession())
 {
@@ -65,3 +65,24 @@ using(var bridge=new RuntimeBridgeSession())
 }
 Console.WriteLine("Runtime adapter wire, PID, token, offline session and native mock integration passed.");
 
+
+if(args.Length==2)
+{
+    using var bridge=new RuntimeBridgeSession();
+    var info=new ProcessStartInfo(Path.GetFullPath(args[1])){UseShellExecute=false};
+    info.ArgumentList.Add("--wait");
+    bridge.Configure(info);
+    using var host=Process.Start(info)??throw new Exception("Native bootstrap smoke host did not start");
+    try
+    {
+        bridge.Start(host.Id);
+        await Until(()=>bridge.Snapshot.Fresh&&bridge.Snapshot.State=="Connected","Native bootstrap authenticated");
+        Check(bridge.Snapshot.Mode==BridgeMode.Unknown&&bridge.Snapshot.Supported==0&&
+            !bridge.SetRequested(1,true),"Unregistered native bootstrap remains unavailable");
+        bridge.Dispose();
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        await host.WaitForExitAsync(timeout.Token);
+        Check(host.ExitCode==0,"Native bootstrap smoke host exited normally");
+    }
+    finally { if(!host.HasExited){host.Kill();await host.WaitForExitAsync();} }
+}

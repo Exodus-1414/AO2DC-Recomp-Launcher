@@ -79,3 +79,11 @@ The synthetic test fixtures contain only invented data. The owner reported that 
 
 
 
+
+
+## Experimental native host and sound identification
+
+See [local probe instructions](runtime-adapter/local-probe/README.md) for the optional
+source-only 1.7 kit diagnostic. It prepares a reversible native host bootstrap
+and five-second metadata capture in the user's already-built kit; it does not
+change gameplay or replace audio, and does not permit cheats in unknown sessions.

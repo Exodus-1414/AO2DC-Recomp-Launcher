@@ -14,6 +14,13 @@ public partial class MainWindow
     {
         // Even if inherited from a developer shell, only a new, explicit bridge may be used.
         start.Environment.Remove("AO2DC_BRIDGE_PIPE");start.Environment.Remove("AO2DC_BRIDGE_TOKEN");
+        start.Environment.Remove("AO2DC_NATIVE_AUDIO_PROBE");
+        if(EnableAudioProbeBox.IsChecked==true)
+        {
+            start.Environment["AO2DC_NATIVE_AUDIO_PROBE"]="1";
+            EnableAudioProbeBox.IsChecked=false;
+            TryLog("Audio fingerprint diagnostic requested for this Play. Requires a locally prepared native build; Ctrl+F11 captures five seconds.");
+        }
         if(EnableBridgeBox.IsChecked!=true)return null;
         RuntimeBridgeSession? bridge=null;
         try
@@ -78,4 +85,5 @@ public partial class MainWindow
         win.Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};Refresh();timer.Start();win.Show();
     }
 }
+
 

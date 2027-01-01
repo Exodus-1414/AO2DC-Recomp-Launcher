@@ -87,3 +87,11 @@ Owner diagnostics confirmed the full 1.7 native build completed with code 0 and 
 - [ ] Validate the launcher/native mock handshake, same-child PID and token checks, session transitions, capability masking, disconnect and lease expiry. Native test host is synthetic and is not part of any launcher release.
 - [ ] Implement a separately licensed native host integration against documented game-side event callbacks; register only verified features and call policy only for confirmed local/offline operations. No guessed offsets or reconstructed game code.
 - [ ] Establish supported texture import/UV and material format before extending the protocol to custom masks; protocol v1 contains no file transfer or texture loading.
+
+
+## Experimental local native probe
+
+- [ ] Owner smoke test the source-only reversible 1.7 kit preparation and incremental rebuild; confirm the real native host connects with unknown session / zero capabilities. No gameplay hook is registered.
+- [ ] Compare repeated quiet and firing five-second metadata-only audio captures; validate candidate fingerprints before designing an opt-in sound substitution. Encoded frame fingerprints are not sound event IDs; no audio output is replaced.
+- [ ] Obtain independently verified, offline-only gameplay callbacks and mask asset-loading contract before enabling actual cheats or exporting masks into the game.
+- [ ] Windows CI compiles the standalone wrapper and tests synthetic fixtures; actual native SDK build and game testing remain pending.
