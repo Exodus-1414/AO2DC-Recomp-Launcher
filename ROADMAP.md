@@ -2,7 +2,7 @@
 
 ## Current baseline — v0.4.4
 
-v0.4.4 was published with a Windows installer and Velopack update packages after all four validation suites, a real Python 3.13 interpreter probe, the Windows launcher build and the live upstream archive check passed. The owner’s more recent log shows native SDK compilation reached task 721/723 (linking the SDK executable) after the Python workaround, with warnings but no fatal errors in that supplied excerpt. Full native compilation and gameplay remain unconfirmed.
+v0.4.4 was published with a Windows installer and Velopack update packages after all four validation suites, a real Python 3.13 interpreter probe, the Windows launcher build and the live upstream archive check passed. The owner’s more recent log shows native SDK compilation reached task 721/723 (linking the SDK executable) after the Python workaround, with warnings but no fatal errors in that supplied excerpt. The owner later confirmed native compilation succeeded with FSR disabled and the game reached the main menu; sustained gameplay remains unverified.
 
 ### Implemented (launcher level)
 
@@ -20,7 +20,7 @@ v0.4.4 was published with a Windows installer and Velopack update packages after
 
 - [x] Test importer using the owner's US Media ID 60F8EF51 disc; launcher log confirms layout and all three upstream XEX hashes.
 - [x] Confirm Title Update 1 import and required SHA-256 verification.
-- [ ] Complete native build using the official kit and required toolchain (latest supplied excerpt: SDK linking at task 721/723, no fatal errors; final result pending).
+- [x] Complete native build using the official kit and required toolchain (owner log: all seven stages, exit code 0, FSR disabled).
 - [ ] Confirm first launch and gameplay, settings persistence, update behavior and diagnostic logs on Windows.
 - [ ] Review malformed disc handling, low disk space, reparse-point handling, recovery after failed builds, and external settings changes. Add synthetic regressions where possible.
 - [ ] Document reproducible issues with sanitized logs, then fix and retest individually.
@@ -39,7 +39,7 @@ v0.4.4 was published with a Windows installer and Velopack update packages after
 - [x] v0.4.4 CI validated the real Python 3.13 interpreter probe and Windows compilation. Owner reported progress beyond the earlier Python blocker.
 - [ ] Test live Python installation/preflight UI and child PATH refresh on the owner’s PC.
 - [ ] Test proposed v0.4.5 resource-aware job limit, free RAM/disk warnings, and live batch counter on the owner’s PC. Benchmark peak RAM and build duration before making performance claims.
-- [ ] Confirm the native build can complete with FSR disabled and that Play launches on the owner’s PC.
+- [x] Owner confirmed native build completed with FSR disabled, followed by a boot to the main menu. Frame drops and input latency need investigation.
 - [ ] Validate supported rendering settings and configurations on available hardware.
 - [ ] Add focused regression coverage and document a Windows release smoke test.
 - [ ] Consider new game-media support only if upstream supports and documents it; never bypass verification.
@@ -54,3 +54,13 @@ The repository owner reviews changes, tests them and manually dispatches the exi
 
 
 
+
+## Proposed 0.5.0 launcher expansion
+
+Owner diagnostics confirmed the full 1.7 native build completed with code 0 and FSR disabled, followed by a successful boot to the main menu. The owner reports frame drops/input delay; gameplay stability and profile unlock behavior remain unverified. Do not claim measured performance gains before repeatable tests.
+
+- [ ] Windows smoke test then test each settings preset on the owner’s existing verified kit, compare FPS and latency, use the new runtime diagnostics and preserve shader cache.
+- [ ] Validate installed GPU enumeration, keyboard binding capture, settings-backup restoration, drag/drop, local kit switching, desktop shortcut, staging Recycle Bin action, process session tracking and diagnostic export.
+- [ ] Test F6 upstream backup/restore and local Player 2 profile flows on a separate disposable save, not by editing active data.
+- [ ] Investigate upstream support for actual offline achievement catalog, dedicated supported shader pre-warm, runtime control improvements, co-op networking and mask customization separately. Do not claim these implemented in launcher.
+- [ ] Keep online matchmaking, compiled game code redistribution, unverified runtime downloads and destructive cleanup out of launcher releases. Release channels/version downloads remain limited to the verified pinned kit and existing stable launcher feed until more kit releases can be verified.

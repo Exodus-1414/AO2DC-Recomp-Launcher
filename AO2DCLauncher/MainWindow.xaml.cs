@@ -31,7 +31,7 @@ public partial class MainWindow : Window
     private FsrPreference _fsrPreference;
     private int _buildJobsPreference;
     private CancellationTokenSource? _kitDownloadCts;
-    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.4.5";
+    private static string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.5.0";
     private readonly string _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AO2DCLauncher", "launcher.log");
     private string PathsFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "install-paths.json");
     private string BuildPreferenceFile => Path.Combine(Path.GetDirectoryName(_logPath)!, "build-fsr-preference.txt");
@@ -71,6 +71,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { TryLog($"Could not restore paths: {ex.Message}"); }
         LoadBuildPreference();
         LoadJobsPreference();
+        InitializeFeatures();
         RefreshPaths(); LoadSettings(); UpdateButtons();
     }
 
@@ -207,6 +208,7 @@ public partial class MainWindow : Window
         TuPathBox.Text = File.Exists(_tuPath) ? _tuPath! : (HasKit() && File.Exists(Path.Combine(_kitPath!, "title_update", TuName)) ? Path.Combine(_kitPath!, "title_update", TuName) : _tuPath ?? "");
         IsoInfoText.Text = HasSource() ? (Directory.Exists(_source) ? "Extracted disc folder" : "Disc image — built-in read-only extraction") : "Choose an ISO or a folder containing default.xex.";
         RefreshResources();
+        RefreshFeatureState();
         DlcStatus.Text = HasKit() ? $"{DlcNames.Count(n => File.Exists(Path.Combine(_kitPath!, "dlc", n)))} of 2 supported DLC packages present." : "Select the native build kit first.";
     }
     private void RememberPaths()
@@ -338,6 +340,7 @@ public partial class MainWindow : Window
         PlayButton.IsEnabled = !Locked && ReadyToPlay();
         InputsPanel.IsEnabled = !Locked;
         SettingsPanel.IsEnabled = !Locked;
+        LibraryPanel.IsEnabled = !Locked;
         UpdateButton.IsEnabled = !Locked;
         InstallState.Text = ReadyToPlay() ? "Installed — ready to play" : _verified ? "Files verified — build required" : "Installation not verified";
         if (status is not null) StatusText.Text = status;
@@ -749,12 +752,14 @@ public partial class MainWindow : Window
             _verified = await VerifyAll();
             if (!_verified || !ReadyToPlay()) throw new IOException("Game files or build are not verified.");
             if (!ConfirmCompatibleScaling()) return;
+            var free = BuildResources.Read(_kitPath).KitFreeSpace;
+            if (free is long available && available < 2L * 1024 * 1024 * 1024 && MessageBox.Show("Less than 2 GiB free on the kit drive. The first launch may install about 1.4 GB of HD textures and compile shaders. Free disk space if possible. Launch anyway?", "Low game disk space", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             using var process = Process.Start(new ProcessStartInfo(GameExe) { WorkingDirectory = BuildFolder, UseShellExecute = false }) ?? throw new IOException("Could not start game.");
             _gameRunning = true;
             SetBusy(false, "Game running");
-            await process.WaitForExitAsync();
+            await MonitorGameAsync(process);
             TryLog($"Game exited with code {process.ExitCode}.");
-            StatusText.Text = "Game closed";
+            if (process.ExitCode == 0) StatusText.Text = "Game closed";
         }
         catch (Exception ex) { ReportError("Launch failed", ex); }
         finally { _gameRunning = false; SetBusy(false); LoadSettings(); }
@@ -826,6 +831,7 @@ public partial class MainWindow : Window
                 return;
             }
             string text = File.ReadAllText(SettingsFile);
+            LoadFeatureSettings(text);
             bool? Bool(string key) => bool.TryParse(ReadSetting(text, key), out bool v) ? v : null;
             FullscreenBox.IsChecked = Bool("fullscreen"); FullscreenBox.IsEnabled = FullscreenBox.IsChecked.HasValue;
             KeyboardBox.IsChecked = Bool("mnk_mode"); KeyboardBox.IsEnabled = KeyboardBox.IsChecked.HasValue;
@@ -852,7 +858,7 @@ public partial class MainWindow : Window
     }
     private void SaveSettings_Click(object sender, RoutedEventArgs e)
     {
-        if (Locked || !HasKit() || !File.Exists(SettingsFile)) return;
+        if (!CanChangeGameFiles() || !File.Exists(SettingsFile)) return;
         try
         {
             string file = SettingsFile, original = File.ReadAllText(file), updated = original;
@@ -885,10 +891,12 @@ public partial class MainWindow : Window
                 if (rate == "60") updated = WriteOptional(updated, "video_mode_refresh_rate", "60", "");
                 updated = WriteOptional(updated, "readback_resolve", rate == "60" ? "\"fast\"" : "\"full\"", "");
             }
+            updated = AppendFeatureSettings(original, updated);
             if (updated != original)
             {
                 ReplaceHardwareSettings(file, updated);
             }
+            LoadSettings();
             SettingsInfo.Text = "Settings saved. Restart the game to apply changes.";
         }
         catch (Exception ex) { ReportError("Settings not saved", ex); }

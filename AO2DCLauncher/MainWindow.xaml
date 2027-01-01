@@ -78,9 +78,9 @@
   <TabControl Grid.Row="1" Margin="22,16,22,16" Background="#252019" BorderBrush="#554438" Padding="0">
    <TabItem Header="Game">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-     <StackPanel Margin="22,18" x:Name="InputsPanel">
+     <StackPanel Margin="22,18" x:Name="InputsPanel" Background="Transparent" AllowDrop="True" DragOver="Game_DragOver" Drop="Game_Drop">
       <TextBlock Text="Game installation" FontSize="23" FontWeight="Bold"/>
-      <TextBlock Style="{StaticResource Sub}" Text="Import your own US Xbox 360 disc and Title Update 1. The launcher verifies your files before compiling locally."/>
+      <TextBlock Style="{StaticResource Sub}" Text="Drop your own ISO or extracted folder and Title Update 1 here, or choose them below. Files are verified before compiling locally."/>
       <TextBlock Text="Game source" Style="{StaticResource Label}"/>
       <DockPanel>
        <Button DockPanel.Dock="Right" Click="BrowseFolder_Click" Content="Extracted folder"/>
@@ -161,6 +161,19 @@
       <TextBlock Text="Game settings" FontSize="23" FontWeight="Bold"/>
       <TextBlock x:Name="SettingsInfo" Style="{StaticResource Sub}" Text="Select your build kit to load its hardware settings."/>
       <StackPanel x:Name="SettingsFields">
+       <Border BorderBrush="#554438" BorderThickness="1" Padding="14" Margin="0,0,0,16" Background="#191613">
+        <StackPanel>
+         <TextBlock Text="Performance presets" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
+         <ComboBox x:Name="PresetBox" SelectedIndex="1" Margin="0,10,0,0">
+          <ComboBoxItem Content="Low-end — native 720p, fast readback" Tag="Low-end"/>
+          <ComboBoxItem Content="Performance — native, fast readback, V-Sync off" Tag="Performance"/>
+          <ComboBoxItem Content="Balanced — original 30 FPS, full readback" Tag="Balanced"/>
+          <ComboBoxItem Content="Quality — 2×, 30 FPS, full readback" Tag="Quality"/>
+         </ComboBox>
+         <TextBlock Style="{StaticResource Sub}" Text="All presets use D3D12, Bilinear and original 30 FPS. Quality is GPU-intensive. Performance trades tearing for potentially lower latency; results vary. Your other settings are retained."/>
+         <Button Content="Apply preset (with backup)" Click="ApplyPreset_Click" Style="{StaticResource Primary}" HorizontalAlignment="Left"/>
+        </StackPanel>
+       </Border>
        <TextBlock Text="Display" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
        <CheckBox x:Name="FullscreenBox" Content="Fullscreen"/>
        <TextBlock Text="Window size" Style="{StaticResource Label}"/>
@@ -174,29 +187,84 @@
        <TextBlock Text="Frame rate" Style="{StaticResource Label}"/>
        <ComboBox x:Name="FrameRateBox"><ComboBoxItem Content="Original 30 FPS" Tag="0"/><ComboBoxItem Content="60 FPS (experimental)" Tag="60"/></ComboBox>
        <TextBlock Style="{StaticResource Sub}" Text="60 FPS requires a 60 Hz video mode and fast readback; changing this option also updates those two settings."/>
+       <TextBlock Text="Resolve readback" Style="{StaticResource Label}"/>
+       <ComboBox x:Name="ReadbackBox"><ComboBoxItem Content="Full (original)" Tag="full"/><ComboBoxItem Content="Fast (performance test)" Tag="fast"/></ComboBox>
+       <CheckBox x:Name="VsyncBox" Content="V-Sync (turn off to test input latency)"/>
+       <CheckBox x:Name="FpsCounterBox" Content="Show in-game FPS counter"/>
+       <CheckBox x:Name="ReadbackAccessBox" Content="Readback on access (turn off if the game freezes)"/>
+       <TextBlock Style="{StaticResource Sub}" Text="These are upstream 1.7 settings; 60 FPS forces fast readback, and freezes may improve with readback on access disabled. Restart after saving."/>
        <TextBlock Text="Input" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}" Margin="0,26,0,6"/>
        <CheckBox x:Name="KeyboardBox" Content="Enable mouse and keyboard mode"/>
        <CheckBox x:Name="MouseBox" Content="Mouse aiming"/>
-       <TextBlock Style="{StaticResource Sub}" Text="For key bindings and additional game options, open the config file or press F4 in game."/>
+       <CheckBox x:Name="InvertMouseBox" Content="Invert mouse Y axis"/>
+       <TextBlock Text="Mouse sensitivity (0.1–5.0)" Style="{StaticResource Label}"/>
+       <TextBox x:Name="SensitivityBox" IsReadOnly="False" Width="200" HorizontalAlignment="Left"/>
+       <TextBlock Text="Keyboard and mouse bindings" Style="{StaticResource Label}"/>
+       <ComboBox x:Name="BindingActionBox" SelectionChanged="BindingAction_Changed"/>
+       <WrapPanel Margin="0,8,0,4">
+        <TextBox x:Name="BindingValueBox" IsReadOnly="False" Width="205"/>
+        <Button x:Name="CaptureBindingButton" Content="Capture key" Click="CaptureBinding_Click" PreviewKeyDown="CaptureBinding_KeyDown" LostKeyboardFocus="CaptureBinding_LostFocus"/>
+        <Button Content="Save binding" Click="SaveBinding_Click"/>
+       </WrapPanel>
+       <TextBlock Style="{StaticResource Sub}" Text="Use Capture key or enter supported names (e.g. Space,Return or LMB). Save binding writes just that binding. F4 provides all runtime input settings; controller assignment and Player 2 profiles are managed in game."/>
        <WrapPanel>
         <Button Content="Open full settings file" Click="OpenSettings_Click"/>
-        <Button Content="Reload" Click="ReloadSettings_Click"/>
+        <Button Content="Reload" Click="ReloadSettings_Click"/><Button Content="Restore backup" Click="RestoreSettings_Click"/>
         <Button Style="{StaticResource Primary}" Content="Save settings" Click="SaveSettings_Click"/>
        </WrapPanel>
       </StackPanel>
      </StackPanel>
     </ScrollViewer>
    </TabItem>
+   <TabItem Header="Library">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+     <StackPanel x:Name="LibraryPanel" Margin="24,20">
+      <TextBlock Text="Installations and player data" FontSize="23" FontWeight="Bold"/>
+      <TextBlock x:Name="FeatureStateText" Style="{StaticResource Sub}"/>
+      <TextBlock x:Name="PlaytimeText" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource Sand}" Text="Time running via launcher: 0h 00m" Margin="0,0,0,12"/>
+      <TextBlock Text="Switch existing local installation" Style="{StaticResource Label}"/>
+      <ComboBox x:Name="KitHistoryBox" HorizontalAlignment="Stretch" MaxDropDownHeight="250"/>
+      <TextBlock Style="{StaticResource Sub}" Text="Previously selected kits are remembered on this PC. Switch without overwriting game files; each kit must pass the installed-file verification and have a completed build. Use the original Game page to download the pinned kit or select a different trusted kit."/>
+      <WrapPanel><Button Content="Switch kit" Click="SwitchKit_Click"/><Button Content="Refresh library" Click="RefreshLibrary_Click"/><Button Content="Release notes (kit 1.7)" Click="ReleaseNotes_Click"/><Button Content="Launcher releases" Click="LauncherNotes_Click"/></WrapPanel>
+      <TextBlock Text="Saves and local profiles" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}" Margin="0,24,0,6"/>
+      <TextBlock Style="{StaticResource Sub}" Text="Press F6 in the game for verified save backups, restores, importing older saves and Player 2 local profiles. The runtime coordinates save writes; the launcher does not copy or edit live save files."/>
+      <WrapPanel><Button Content="Open save data" Click="OpenSaves_Click"/><Button Content="Save Manager guide" Click="SaveManagerHelp_Click"/></WrapPanel>
+      <TextBlock Text="Local controllers" Style="{StaticResource Label}"/>
+      <TextBlock x:Name="ControllerText" Style="{StaticResource Sub}" Text="Detect connected XInput controllers. The first controller to press START becomes Player 1; use F6 for Player 2 profiles."/>
+      <Button Content="Detect controllers" HorizontalAlignment="Left" Click="DetectControllers_Click"/>
+      <TextBlock Text="Maintenance" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Sand}" Margin="0,24,0,6"/>
+      <TextBlock Style="{StaticResource Sub}" Text="Verify and repair using the Game page: Verify installed files, Build only or Install &amp; build. Keep the shader cache and finished build. The first launch compiles shaders and installs approximately 1.4 GB of HD textures. Only specifically selected abandoned import staging folders may be recycled here."/>
+      <ComboBox x:Name="StagingBox" HorizontalAlignment="Stretch"/>
+      <WrapPanel Margin="0,8,0,0"><Button Content="Recycle selected incomplete import" Click="RecycleStaging_Click"/><Button Content="Open shader cache" Click="OpenShaderCache_Click"/><Button Content="Open kit" Click="OpenKit_Click"/></WrapPanel>
+      <TextBlock Text="Desktop integration" Style="{StaticResource Label}"/>
+      <Button Content="Create launcher shortcut" HorizontalAlignment="Left" Click="Shortcut_Click"/>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
    <TabItem Header="Diagnostics">
     <Grid Margin="18">
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <DockPanel Margin="0,0,0,12">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <StackPanel Margin="0,0,0,12">
+      <TextBlock Text="Runtime health" FontSize="19" FontWeight="Bold"/>
+      <TextBlock x:Name="RuntimeSessionText" Style="{StaticResource Sub}" Text="Launch the game to monitor its process."/>
+      <TextBlock x:Name="RuntimeSummaryText" TextWrapping="Wrap" MaxHeight="85" Foreground="{StaticResource Muted}" Text="Frame timings come from the runtime log."/>
+      <TextBlock x:Name="GpuText" TextWrapping="Wrap" MaxHeight="80" Foreground="{StaticResource Muted}" Margin="0,6,0,6" Text="Detect your display adapters and choose the high-performance GPU in Windows Graphics settings."/>
+      <WrapPanel>
+       <Button x:Name="DetectGpuButton" Content="Detect GPUs" Click="DetectGpu_Click"/>
+       <Button Content="Windows display settings" Click="GraphicsSettings_Click"/>
+       <Button Content="Copy game EXE path" Click="CopyExePath_Click"/>
+       <Button Content="Refresh runtime" Click="RefreshRuntime_Click"/>
+       <Button Content="Runtime logs" Click="OpenRuntimeLogs_Click"/>
+       <Button Content="Export report" Click="ExportDiagnostics_Click"/>
+      </WrapPanel>
+     </StackPanel>
+     <DockPanel Grid.Row="1" Margin="0,0,0,12">
       <Button DockPanel.Dock="Right" Click="OpenLogs_Click" Content="Open launcher logs"/>
       <Button DockPanel.Dock="Right" Click="CopyLog_Click" Content="Copy recent log"/>
       <Button DockPanel.Dock="Right" Click="OpenKit_Click" Content="Open game folder"/>
       <TextBlock Text="Activity log" FontSize="23" FontWeight="Bold" VerticalAlignment="Center"/>
      </DockPanel>
-     <TextBox Grid.Row="1" x:Name="LogBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12" VerticalContentAlignment="Top"/>
+     <TextBox Grid.Row="2" x:Name="LogBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12" VerticalContentAlignment="Top"/>
     </Grid>
    </TabItem>
   </TabControl>

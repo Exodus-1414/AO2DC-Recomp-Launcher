@@ -42,7 +42,11 @@ jobs:
       - name: Test native build recovery policy
         run: dotnet run --project tests/BuildRecovery.Tests/BuildRecovery.Tests.csproj -c Release
 
+      - name: Test launcher feature policies
+        run: dotnet run --project tests/LauncherFeatures.Tests/LauncherFeatures.Tests.csproj -c Release
+
       - name: Build Windows launcher
         run: dotnet build AO2DCLauncher/AO2DCLauncher.csproj -c Release
+
 
 
