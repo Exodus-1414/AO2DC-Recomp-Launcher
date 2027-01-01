@@ -110,5 +110,61 @@ Require(calls.SequenceEqual(new[] { true }) && retries == 0, "unrelated failure 
 Require(BuildRecovery.MarkerFsr(BuildRecovery.Marker("example-hash", true)) == true, "FSR enabled build marker");
 Require(BuildRecovery.MarkerFsr(BuildRecovery.Marker("example-hash", false)) == false, "FSR disabled build marker");
 Require(BuildRecovery.MarkerFsr("example-hash") == null, "legacy marker still supported");
+// Resource-policy fixtures are invented and contain no user-specific device information.
+long gb = BuildResources.GiB;
+BuildResourceSnapshot Hw(int cpu, long? total, long? available, long? kit, long? system = null, bool same = true) =>
+    new(cpu, total, available, kit, system ?? kit, same);
+Require(BuildResources.ParsePreference(null) == 0 && BuildResources.ParsePreference("Auto") == 0, "default Auto");
+Require(BuildResources.ParsePreference("4") == 4 && BuildResources.PreferenceTag(4) == "4", "persist manual jobs");
+Require(BuildResources.ParsePreference("0") == 0 && BuildResources.ParsePreference("99") == 0 && BuildResources.ParsePreference("-1") == 0, "reject unreasonable jobs");
+Require(BuildResources.ParsePreference("32") == 32 && BuildResources.PreferenceTag(0) == "Auto", "custom maximum and Auto marker");
+
+var medium = Hw(16, 20 * gb, 15 * gb, 35 * gb);
+var plan = BuildResources.Plan(medium, 0);
+Require(plan.Jobs == 4 && plan.RecommendedJobs == 4, "conservative four jobs with medium-memory CPU");
+Require(plan.Warnings.Any(w => w.Contains("code generator")) && plan.BlockReason == null, "warn about independent code-generation demand");
+Require(BuildResources.Plan(Hw(16, 20 * gb, 8 * gb, 35 * gb), 0).Jobs == 2, "lower available RAM reduces parallelism");
+Require(BuildResources.Plan(Hw(16, 20 * gb, gb, 35 * gb), 0).Jobs == 1, "critically low RAM leaves one job");
+Require(BuildResources.Plan(Hw(64, 64 * gb, 48 * gb, 35 * gb), 0).Jobs == 8, "Auto capped at eight jobs even on rich hardware");
+Require(BuildResources.Plan(Hw(2, 64 * gb, 48 * gb, 35 * gb), 0).Jobs == 2, "respect logical CPU limit");
+Require(BuildResources.Plan(Hw(16, null, null, 35 * gb), 0).Jobs == 2, "unknown RAM falls back to conservative two");
+Require(BuildResources.Plan(Hw(1, null, null, 35 * gb), 0).Jobs == 1, "single logical processor fallback");
+Require(BuildResources.Plan(medium, 2).Jobs == 2, "explicit low memory profile");
+Require(BuildResources.Plan(medium, 8).Jobs == 8 && BuildResources.Plan(medium, 8).Warnings.Any(w => w.Contains("paging")), "explicit performance mode with warning");
+Require(BuildResources.Plan(Hw(4, 32 * gb, 24 * gb, 35 * gb), 32).Jobs == 4, "manual jobs capped to logical processors");
+
+var lowDisk = BuildResources.Plan(Hw(16, 20 * gb, 15 * gb, 7 * gb), 0);
+Require(lowDisk.BlockReason is null && lowDisk.Warnings.Any(w => w.Contains("Build-kit drive free")), "7 GiB warns but doesn't falsely block incremental builds");
+Require(BuildResources.Plan(Hw(16, 32 * gb, 20 * gb, gb), 0).BlockReason is not null, "block critically low build disk");
+Require(BuildResources.Plan(Hw(16, 32 * gb, 20 * gb, 2 * gb), 0).BlockReason is null, "2 GiB guard boundary");
+Require(BuildResources.Plan(Hw(16, 32 * gb, 20 * gb, 15 * gb), 0).Warnings.Length == 0, "recommended disk and memory available");
+Require(BuildResources.Plan(Hw(8, 32 * gb, 20 * gb, 35 * gb, 3 * gb, false), 0).Warnings.Any(w => w.Contains("system drive")), "warn about separate low Windows volume");
+Require(BuildResources.Plan(Hw(8, 32 * gb, 20 * gb, null), 0).Warnings.Any(w => w.Contains("could not be measured")), "unknown disk capacity is disclosed");
+Require(BuildResources.Summary(medium, plan).Contains("Next build: 4 jobs"), "show actual planned jobs");
+
+string? globalParallel = Environment.GetEnvironmentVariable("CMAKE_BUILD_PARALLEL_LEVEL");
+var parallelStart = new ProcessStartInfo("cmd.exe");
+BuildResources.ApplyJobLimit(parallelStart, 4);
+Require(parallelStart.Environment["CMAKE_BUILD_PARALLEL_LEVEL"] == "4", "official CMake child job limit");
+Require(Environment.GetEnvironmentVariable("CMAKE_BUILD_PARALLEL_LEVEL") == globalParallel, "do not mutate user/system environment");
+bool invalidJobs = false;
+try { BuildResources.ApplyJobLimit(parallelStart, 0); } catch (ArgumentOutOfRangeException) { invalidJobs = true; }
+Require(invalidJobs, "never pass an unlimited or zero job limit");
+
+var ninja = BuildResources.ParseNinjaBatch("[721/723] Linking CXX executable rexglue.exe");
+Require(ninja?.Completed == 721 && ninja.Total == 723, "actual Ninja linking counter");
+Require(BuildResources.ParseNinjaBatch("[1/7] Checking the dump in assets ...") is null, "ignore upstream stage headers");
+Require(BuildResources.ParseNinjaBatch("[6/7] Compiling ...") is null, "ignore upstream compile stage");
+Require(BuildResources.ParseNinjaBatch("[724/723] Building CXX object") is null, "reject invalid counter");
+Require(BuildResources.ParseNinjaBatch("[0/8] Performing download step")?.Total == 8, "nested Ninja batch remains a batch, not game progress");
+
+if (OperatingSystem.IsWindows())
+{
+    var live = BuildResources.Read(Path.GetTempPath());
+    Require(live.LogicalProcessors > 0 && live.TotalMemory is > 0 && live.AvailableMemory is >= 0 &&
+        live.AvailableMemory <= live.TotalMemory && live.KitFreeSpace is >= 0, "read actual Windows memory and disk without system changes");
+    Console.WriteLine("Windows resource probe passed (physical RAM and drive space).");
+}
 Console.WriteLine($"Build recovery policy tests passed ({checkedCount} assertions). No game data, Git sign-in or native build used.");
+
 

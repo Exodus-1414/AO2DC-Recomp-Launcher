@@ -7,5 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../AO2DCLauncher/BuildRecovery.cs" Link="BuildRecovery.cs"/>
+    <Compile Include="../../AO2DCLauncher/BuildResources.cs" Link="BuildResources.cs"/>
   </ItemGroup>
 </Project>
+
