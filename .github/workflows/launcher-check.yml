@@ -45,8 +45,29 @@ jobs:
       - name: Test launcher feature policies
         run: dotnet run --project tests/LauncherFeatures.Tests/LauncherFeatures.Tests.csproj -c Release
 
+      - name: Test offline cheat simulation policy
+        run: dotnet run --project tests/OfflineCheat.Tests/OfflineCheat.Tests.csproj -c Release
+
+      - name: Smoke-test native mask studio controls (STA)
+        run: dotnet run --project tests/MaskStudio.Tests/MaskStudio.Tests.csproj -c Release
+
+      - name: Build native adapter test host (no game files)
+        shell: pwsh
+        run: |
+          cmake -S runtime-adapter -B "$env:RUNNER_TEMP/bridge-build" -A x64
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed' }
+          cmake --build "$env:RUNNER_TEMP/bridge-build" --config Release
+          if ($LASTEXITCODE -ne 0) { throw 'Native bridge compilation failed' }
+          & "$env:RUNNER_TEMP/bridge-build/Release/policy_test.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Native policy tests failed' }
+      - name: Test runtime bridge against native mock
+        shell: pwsh
+        run: dotnet run --project tests/RuntimeBridge.Tests/RuntimeBridge.Tests.csproj -c Release -- "$env:RUNNER_TEMP/bridge-build/Release/mock_host.exe"
+
       - name: Build Windows launcher
         run: dotnet build AO2DCLauncher/AO2DCLauncher.csproj -c Release
+
+
 
 
 

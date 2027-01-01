@@ -75,3 +75,15 @@ Owner diagnostics confirmed the full 1.7 native build completed with code 0 and 
 - [ ] Capture repeatable short sessions with Performance versus Balanced preset, analyze completed traces; compare p95/p99 and swap rate, not claimed input latency. Keep shader caches intact.
 - [ ] Smoke-test config profile library, audio/texture controls and startup flags on owner's existing kit.
 - [ ] Upstream runtime dependencies: a documented offline gameplay-cheat API, custom-mask/asset overlay support, shader pre-warm CLI, full achievement metadata and local/online multiplayer networking. These are not launcher-only additions and remain unimplemented.
+
+## Proposed native workshop integration
+
+- [ ] Windows build and owner smoke test for Mods → Mask Studio, all shapes/stamps, undo/redo, erasing, JSON project reopening, and guide-free transparent PNG export. The new editor is launcher-only; it does not load textures into the game.
+- [ ] Validate offline cheat simulation policy and pixel erasing with synthetic regression tests. Cheat lab uses invented events, no native adapter or gameplay changes. Actual offline gameplay and texture integration still need documented upstream capabilities.
+- [ ] Owner review of the workshop after PR #7 merged; preserve all player tools and use an owner-approved unused version at publication.
+
+## Proposed runtime adapter transport
+
+- [ ] Validate the launcher/native mock handshake, same-child PID and token checks, session transitions, capability masking, disconnect and lease expiry. Native test host is synthetic and is not part of any launcher release.
+- [ ] Implement a separately licensed native host integration against documented game-side event callbacks; register only verified features and call policy only for confirmed local/offline operations. No guessed offsets or reconstructed game code.
+- [ ] Establish supported texture import/UV and material format before extending the protocol to custom masks; protocol v1 contains no file transfer or texture loading.

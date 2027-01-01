@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.20)
+project(launcher_runtime_adapter_tests LANGUAGES CXX)
+add_executable(policy_test policy_test.cpp)
+target_compile_features(policy_test PRIVATE cxx_std_20)
+if(WIN32)
+  add_executable(mock_host mock_host.cpp)
+  target_compile_features(mock_host PRIVATE cxx_std_20)
+endif()
+# Assertions remain enabled for Release test builds.
+if(MSVC)
+  target_compile_options(policy_test PRIVATE /UNDEBUG)
+else()
+  target_compile_options(policy_test PRIVATE -UNDEBUG)
+endif()
+
