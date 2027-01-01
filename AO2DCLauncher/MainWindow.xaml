@@ -241,6 +241,22 @@
      </StackPanel>
     </ScrollViewer>
    </TabItem>
+   <TabItem Header="Mods">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+     <StackPanel x:Name="ModPanel" Margin="24,20">
+      <TextBlock Text="Configuration mods" FontSize="23" FontWeight="Bold"/>
+      <TextBlock Style="{StaticResource Sub}" Text="Import, export and share local JSON configuration profiles for the pinned 1.7 runtime. Profiles can alter documented graphics, input and supported runtime options only. No scripts, DLLs, game executable patches or arbitrary flags are run."/>
+      <WrapPanel><Button Content="Choose profile" Click="BrowseMod_Click"/><Button Content="Export current profile" Click="ExportMod_Click"/><Button Content="Open profiles folder" Click="OpenProfiles_Click"/></WrapPanel>
+      <TextBlock Text="Preview" Style="{StaticResource Label}"/>
+      <TextBox x:Name="ModPreview" Text="No profile selected." TextWrapping="Wrap" AcceptsReturn="True" VerticalContentAlignment="Top" Height="190" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"/>
+      <WrapPanel Margin="0,8,0,12"><Button x:Name="ApplyModButton" Content="Apply selected profile" Click="ApplyMod_Click" Style="{StaticResource Primary}" IsEnabled="False"/><Button Content="Restore settings backup" Click="RestoreSettings_Click"/></WrapPanel>
+      <TextBlock x:Name="ModStatusText" Style="{StaticResource Sub}" Text="Profiles are validated and settings are backed up before changes."/>
+      <Separator Margin="0,8,0,16" Background="#554438"/>
+      <TextBlock Text="Offline gameplay cheats" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
+      <TextBlock Style="{StaticResource Sub}" Text="Not supported by the pinned runtime. God mode, unlimited ammo and other gameplay cheats need documented upstream support before the launcher can expose them. No fake toggles, memory injection, XEX/DLL patches, or save edits."/>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
    <TabItem Header="Diagnostics">
     <Grid Margin="18">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>

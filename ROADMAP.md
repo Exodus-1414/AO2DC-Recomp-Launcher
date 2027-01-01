@@ -64,3 +64,5 @@ Owner diagnostics confirmed the full 1.7 native build completed with code 0 and 
 - [ ] Test F6 upstream backup/restore and local Player 2 profile flows on a separate disposable save, not by editing active data.
 - [ ] Investigate upstream support for actual offline achievement catalog, dedicated supported shader pre-warm, runtime control improvements, co-op networking and mask customization separately. Do not claim these implemented in launcher.
 - [ ] Keep online matchmaking, compiled game code redistribution, unverified runtime downloads and destructive cleanup out of launcher releases. Release channels/version downloads remain limited to the verified pinned kit and existing stable launcher feed until more kit releases can be verified.
+
+- [ ] Smoke-test config-only JSON mod profiles (preview/apply/export/restore) and rejected malformed profiles. Offline cheat flags require documented runtime support; do not inject or patch code or edit saves.

@@ -35,4 +35,17 @@ try{
  LauncherFeatures.AtomicWrite(file,new string('x',100000)+"END");string tail=LauncherFeatures.Tail(file,100);Check(tail.Length==100&&tail.EndsWith("END"),"bounded log suffix");
  LauncherFeatures.NoLinks(dir);Check(Directory.GetFiles(dir).Length==1,"temporary file removed");
 }finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+string Profile(string values)=>"{\"format\":1,\"target\":\"AO2DC-Recomp-1.7\",\"settings\":"+values+"}";
+var profile=ModProfiles.Parse(Profile("{\"vsync\":false,\"readback_resolve\":\"fast\",\"mnk_sensitivity\":1.5}"));
+Check(profile["vsync"]=="false"&&profile["readback_resolve"]=="\"fast\""&&profile["mnk_sensitivity"]=="1.50","valid mod profile");
+Check(ModProfiles.Parse(ModProfiles.Export(original)).ContainsKey("readback_resolve"),"export roundtrip");
+Reject(()=>ModProfiles.Parse(Profile("{\"god_mode\":true}")),"unsupported cheat refused");
+Reject(()=>ModProfiles.Parse(Profile("{\"vsync\":false,\"vsync\":true}")),"duplicate profile setting");
+Reject(()=>ModProfiles.Parse(Profile("{\"vsync\":\"false\"}")),"reject wrong JSON type");
+Reject(()=>ModProfiles.Parse(Profile("{\"resolution_scale\":8}")),"unsupported scale");
+Reject(()=>ModProfiles.Parse(Profile("{\"ao2dc_frame_rate\":60}")),"60 requires dependencies");
+Check(ModProfiles.Parse(Profile("{\"ao2dc_frame_rate\":60,\"readback_resolve\":\"fast\",\"video_mode_refresh_rate\":60}")).Count==3,"valid experimental dependencies");
+Reject(()=>ModProfiles.Parse(Profile("{\"present_effect\":\"fsr2\"}")),"unsupported effect");
+Reject(()=>ModProfiles.Parse(Profile("{\"log_file\":\"other.log\"}")),"unrelated path blocked");
+Reject(()=>ModProfiles.Parse(new string(' ',ModProfiles.MaxBytes+1)),"bounded profile");
 Console.WriteLine($"{count} launcher feature checks passed.");

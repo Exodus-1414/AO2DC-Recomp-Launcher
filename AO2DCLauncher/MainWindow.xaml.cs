@@ -341,6 +341,7 @@ public partial class MainWindow : Window
         InputsPanel.IsEnabled = !Locked;
         SettingsPanel.IsEnabled = !Locked;
         LibraryPanel.IsEnabled = !Locked;
+        ModPanel.IsEnabled = !Locked;
         UpdateButton.IsEnabled = !Locked;
         InstallState.Text = ReadyToPlay() ? "Installed — ready to play" : _verified ? "Files verified — build required" : "Installation not verified";
         if (status is not null) StatusText.Text = status;
