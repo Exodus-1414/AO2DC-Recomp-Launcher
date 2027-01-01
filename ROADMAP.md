@@ -66,3 +66,10 @@ Owner diagnostics confirmed the full 1.7 native build completed with code 0 and 
 - [ ] Keep online matchmaking, compiled game code redistribution, unverified runtime downloads and destructive cleanup out of launcher releases. Release channels/version downloads remain limited to the verified pinned kit and existing stable launcher feed until more kit releases can be verified.
 
 - [ ] Smoke-test config-only JSON mod profiles (preview/apply/export/restore) and rejected malformed profiles. Offline cheat flags require documented runtime support; do not inject or patch code or edit saves.
+
+
+## Proposed native workshop integration
+
+- [ ] Windows build and owner smoke test for Mods → Mask Studio, all shapes/stamps, undo/redo, erasing, JSON project reopening, and guide-free transparent PNG export. The new editor is launcher-only; it does not load textures into the game.
+- [ ] Validate offline cheat simulation policy and pixel erasing with synthetic regression tests. Cheat lab uses invented events, no native adapter or gameplay changes. Actual offline gameplay and texture integration still need documented upstream capabilities.
+- [ ] Review this change independently of PR #7; resolve overlapping Mods documentation/CI changes if both are accepted. Use an owner-approved version at publication.

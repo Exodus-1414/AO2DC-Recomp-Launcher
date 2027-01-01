@@ -252,8 +252,13 @@
       <WrapPanel Margin="0,8,0,12"><Button x:Name="ApplyModButton" Content="Apply selected profile" Click="ApplyMod_Click" Style="{StaticResource Primary}" IsEnabled="False"/><Button Content="Restore settings backup" Click="RestoreSettings_Click"/></WrapPanel>
       <TextBlock x:Name="ModStatusText" Style="{StaticResource Sub}" Text="Profiles are validated and settings are backed up before changes."/>
       <Separator Margin="0,8,0,16" Background="#554438"/>
+      <TextBlock Text="Mask workshop" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
+      <TextBlock Style="{StaticResource Sub}" Text="Create original textures with brushes, shapes, emblems, text, symmetry and UV guides. Save projects or export transparent PNG artwork. In-game texture loading is not implemented."/>
+      <Button HorizontalAlignment="Left" Style="{StaticResource Primary}" Content="Open Mask Studio" Click="MaskStudio_Click"/>
+      <Separator Margin="0,16,0,16" Background="#554438"/>
       <TextBlock Text="Offline gameplay cheats" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Sand}"/>
-      <TextBlock Style="{StaticResource Sub}" Text="Not supported by the pinned runtime. God mode, unlimited ammo and other gameplay cheats need documented upstream support before the launcher can expose them. No fake toggles, memory injection, XEX/DLL patches, or save edits."/>
+      <TextBlock Style="{StaticResource Sub}" Text="Not supported by the pinned runtime. God mode, unlimited ammo and other gameplay cheats need documented upstream support before the launcher can expose them. No memory injection, XEX/DLL patches, or save edits. The cheat lab below is an explicitly separate offline simulation, not game controls."/>
+      <Button HorizontalAlignment="Left" Content="Open cheat lab (simulation)" Click="CheatLab_Click"/>
      </StackPanel>
     </ScrollViewer>
    </TabItem>
@@ -297,6 +302,7 @@
   </Border>
  </Grid>
 </Window>
+
 
 
 
